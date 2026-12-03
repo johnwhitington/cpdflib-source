@@ -1,0 +1,15 @@
+; The other examples, linked with the static library
+(rule
+ (mode (promote (until-clean)))
+ (deps
+  ../cpdflibwrapper.h
+  ../libcpdf.a
+  (:merge merge.c)
+  (:squeeze squeeze.c)
+  (:rde rde.c))
+ (targets merge squeeze rde)
+ (action
+  (progn
+   (run %{cc} -o merge %{merge} ../libcpdf.a %{ocaml-config:native_c_libraries})
+   (run %{cc} -o squeeze %{squeeze} ../libcpdf.a %{ocaml-config:native_c_libraries})
+   (run %{cc} -o rde %{rde} ../libcpdf.a %{ocaml-config:native_c_libraries}))))

@@ -16,16 +16,18 @@ visit [https://www.coherentpdf.com/](https://www.coherentpdf.com/)
 Prerequisites for building:
 
 1. OCaml
-2. OCamlfind
+2. Dune
 3. CamlPDF, same version as cpdflib
 4. CPDF, same version as cpdflib
 
-To build, just run `build` or `winbuild`. This makes the static library
-libcpdf.a (or similar) and/or the dynamic library libcpdf.dll (or similar). In
-addition, it builds the libcpdftest binary using static and/or dynamic linking.
-This contains tests which exercise every libcpdf function.
+To build, run `dune build`. This makes the static library libcpdf.a and the
+dynamic library libcpdf.so. In addition, it builds the cpdflibtest binary using
+static linking, and cpdflibtest-withshared using dynamic linking. These contain
+tests which exercise every libcpdf function. Run them with `./run`. Use
+`./clean` to remove the build products.
 
-The build script also outputs suitable linker flags to standard output.
+When linking against libcpdf.a, you also need the C libraries listed as
+native_c_libraries in the output of `ocamlc -config` (e.g. -lpthread -lm).
 
 contact@coherentgraphics.co.uk
 

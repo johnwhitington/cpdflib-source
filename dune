@@ -1,0 +1,73 @@
+; Only build what's in this directory and examples/
+(dirs examples)
+
+; Plain compiler defaults for warnings, as the old ocamlfind build used
+(env (_ (flags (-g))))
+
+; auto: generates cpdflibwrapper.c from cpdflibwrapper.auto.c. The result is
+; promoted back into the source tree, since cpdflibwrapper.c is checked in.
+(executable
+ (name auto)
+ (modules auto)
+ (libraries camlpdf))
+
+(rule
+ (mode promote)
+ (deps cpdflibwrapper.auto.c)
+ (targets cpdflibwrapper.c)
+ (action (run ./auto.exe)))
+
+; The OCaml part of the library plus the C wrapper, built as a complete
+; object file (OCaml runtime + all C stubs included) and as a shared object.
+(executable
+ (name cpdflib)
+ (modules cpdflib)
+ (modes object shared_object)
+ (libraries unix camlpdf cpdf)
+ (foreign_stubs (language c) (names cpdflibwrapper)))
+
+; Static library: the complete object file is the whole library.
+(rule
+ (mode (promote (until-clean)))
+ (deps cpdflib.exe.o)
+ (targets libcpdf.a)
+ (action
+  (progn
+   (run ar rc %{targets} %{deps})
+   (run ranlib %{targets}))))
+
+; Shared library. On macOS, fix the install name, which otherwise would be
+; cpdflib.so, the name dune built it under.
+(rule
+ (mode (promote (until-clean)))
+ (enabled_if (<> %{ocaml-config:system} macosx))
+ (targets libcpdf.so)
+ (action (copy cpdflib.so %{targets})))
+
+(rule
+ (mode (promote (until-clean)))
+ (enabled_if (= %{ocaml-config:system} macosx))
+ (targets libcpdf.so)
+ (action
+  (progn
+   (copy cpdflib.so %{targets})
+   (run install_name_tool -id libcpdf.so %{targets}))))
+
+; Example executable, linked with the static library. (The .a is given by
+; path, rather than -lcpdf, so the linker can't pick up libcpdf.so instead.)
+(rule
+ (mode (promote (until-clean)))
+ (deps cpdflibtest.c cpdflibwrapper.h libcpdf.a)
+ (targets cpdflibtest)
+ (action
+  (run %{cc} -I %{ocaml_where} -o %{targets} cpdflibtest.c libcpdf.a
+   %{ocaml-config:native_c_libraries})))
+
+; Example executable, linked with the shared library
+(rule
+ (mode (promote (until-clean)))
+ (deps cpdflibtest.c cpdflibwrapper.h libcpdf.so)
+ (targets cpdflibtest-withshared)
+ (action
+  (run %{cc} -I %{ocaml_where} -o %{targets} cpdflibtest.c libcpdf.so
+   %{ocaml-config:native_c_libraries})))
