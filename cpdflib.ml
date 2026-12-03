@@ -1114,7 +1114,7 @@ let stampExtended pdf pdf2 range isover scale_stamp_to_fit pos1 pos2 pos3 relati
     update_pdf
       (Cpdfpage.stamp
          ~process_struct_tree:false
-         relative_to_cropbox
+         (if relative_to_cropbox then "/CropBox" else "/MediaBox")
          (read_position pos1 pos2 pos3)
          false
          false
@@ -1165,22 +1165,23 @@ let addText_inner
        (fontpack_of_fontname fontname) (* font pack *)
        bates (* bates number *)
        None (* pad bates *)
-       (Cpdfaddtext.RGB (color.r, color.g, color.b)) (* colour *)
+       (Cpdfutil.RGB (color.r, color.g, color.b)) (* colour *)
        position (* position *)
        linespacing (* line spacing *)
        fontsize (* font size *)
        underneath (* underneath *)
        text (* text *)
        (Array.to_list range) (* page range *)
-       cropbox (* relative to cropbox *)
+       (if cropbox then "/CropBox" else "/MediaBox") (* relative to box *)
        opacity (* opacity *)
        justification (* justification *)
        midline (* relative to midline *)
        topline (* relative to topline *)
+       Cpdfaddtext.Rot0 (* rotation *)
        filename (* file name *)
-       None (* extract text font size *)
-       ~raw:false
        "0 0" (* shift *)
+       ~raw:false
+       false (* URL border *)
        pdf (* pdf *))
   in
     if not metrics then
@@ -2319,15 +2320,19 @@ let startGetImages pdf =
   with e ->
     handle_error "startGetImages" e; err_int
 
+(* Look up a field of the nth image, by name. *)
+let image_field s name =
+  match !imagejson with
+  | `List l ->
+      begin match List.nth l s with
+      | `Assoc fields -> (try List.assoc name fields with Not_found -> raise Exit)
+      | _ -> raise Exit
+      end
+  | _ -> raise Exit
+
 let getImageObjNum s =
   try
-    match !imagejson with
-    | `List l ->
-        begin match List.nth l s with
-        | `Assoc [(_, `Int i); _; _; _; _; _; _; _; _] -> i
-        | _ -> raise Exit
-        end
-    | _ -> raise Exit
+    match image_field s "Object" with `Int i -> i | _ -> raise Exit
   with e ->
     handle_error "getImageObjNum" e; err_int
 
@@ -2337,98 +2342,52 @@ let combine_with_spaces strs =
 
 let getImagePages s =
   try
-    match !imagejson with
-    | `List l ->
-        begin match List.nth l s with
-        | `Assoc [_; (_, `List pages); _; _; _; _; _; _; _] ->
-             combine_with_spaces (map (function `Int i -> string_of_int i | _ -> "") pages)
-        | _ -> raise Exit
-        end
+    match image_field s "Pages" with
+    | `List pages ->
+        combine_with_spaces (map (function `Int i -> string_of_int i | _ -> "") pages)
     | _ -> raise Exit
   with e ->
     handle_error "getImagePages" e; err_string
 
 let getImageName s =
   try
-    match !imagejson with
-    | `List l ->
-      begin match List.nth l s with
-      | `Assoc [_; _; (_, `String name); _; _; _; _; _; _] -> name
-      | _ -> raise Exit
-      end
-    | _ -> raise Exit
+    match image_field s "Name" with `String name -> name | _ -> raise Exit
   with e ->
     handle_error "getImageName" e; err_string
 
 let getImageWidth s =
   try
-    match !imagejson with
-    | `List l ->
-      begin match List.nth l s with
-      | `Assoc [_; _; _; (_, `Int w); _; _; _; _; _] -> w
-      | _ -> raise Exit
-      end
-    | _ -> raise Exit
+    match image_field s "Width" with `Int w -> w | _ -> raise Exit
   with e ->
     handle_error "getImageWidth" e; err_int
 
 let getImageHeight s =
   try
-    match !imagejson with
-    | `List l ->
-      begin match List.nth l s with
-      | `Assoc [_; _; _; _; (_, `Int h); _; _; _; _] -> h
-      | _ -> raise Exit
-      end
-    | _ -> raise Exit
+    match image_field s "Height" with `Int h -> h | _ -> raise Exit
   with e ->
     handle_error "getImageHeight" e; err_int
 
 let getImageSize s =
   try
-    match !imagejson with
-    | `List l ->
-      begin match List.nth l s with
-      | `Assoc [_; _; _; _; _; (_, `Int size); _; _; _] -> size
-      | _ -> raise Exit
-      end
-    | _ -> raise Exit
+    match image_field s "Bytes" with `Int size -> size | _ -> raise Exit
   with e ->
     handle_error "getImageSize" e; err_int
 
 let getImageBPC s =
   try
-    match !imagejson with
-    | `List l ->
-      begin match List.nth l s with
-      | `Assoc [_; _; _; _; _; _; (_, `Int bpc); _; _] -> bpc
-      | _ -> raise Exit
-      end
-    | _ -> raise Exit
+    match image_field s "BitsPerComponent" with `Int bpc -> bpc | _ -> raise Exit
   with e ->
     handle_error "getImageBPC" e; err_int
 
 let getImageColSpace s =
   try
-    match !imagejson with
-    | `List l ->
-      begin match List.nth l s with
-      | `Assoc [_; _; _; _; _; _; _; (_, `String cs); _] -> cs
-      | _ -> raise Exit
-      end
-    | _ -> raise Exit
+    match image_field s "Colourspace" with `String cs -> cs | _ -> raise Exit
   with e ->
     handle_error "getImageColSpace" e; err_string
 
 let getImageFilter s =
   try
-    match !imagejson with
-    | `List l ->
-      begin match List.nth l s with
-      | `Assoc [_; _; _; _; _; _; _; _; (_, `String filter)] -> filter
-      | _ -> raise Exit
-      end
-    | _ -> raise Exit
+    match image_field s "Filter" with `String filter -> filter | _ -> raise Exit
   with e ->
     handle_error "getImageFilter" e; err_string
 
@@ -2613,7 +2572,7 @@ let _ = Callback.register "getPageLabelStringForPage" getPageLabelStringForPage
 (* Look up the pdf, squeeze it with Cpdf.squeeze *)
 let squeezeInMemory pdf =
   try
-    Cpdfsqueeze.squeeze ~logto:"nolog" (lookup_pdf pdf);
+    Cpdfsqueeze.squeeze ~logto:"nolog" ~reprocess:false ~pagedata:true (lookup_pdf pdf);
     update_pdf (lookup_pdf pdf) (lookup_pdf pdf)
   with
     e -> handle_error "squeezeInMemory" e; err_unit
@@ -2737,7 +2696,7 @@ let textToPDF width height fontname fontsize filename =
          ~process_struct_tree:false
          ~papersize:(Pdfpaper.make Pdfunits.PdfPoint width height)
          ~font:(fontpack_of_fontname fontname)
-         ~fontsize (contents_of_file filename))
+         ~fontsize ~colour:(Cpdfutil.RGB (0., 0., 0.)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (contents_of_file filename))
   with
     e -> handle_error "textToPDF" e; err_int
 
@@ -2748,7 +2707,7 @@ let textToPDFPaper papersize fontname fontsize filename =
          ~process_struct_tree:false
          ~papersize:(papersize_of_int papersize)
          ~font:(fontpack_of_fontname fontname)
-         ~fontsize (contents_of_file filename)) with
+         ~fontsize ~colour:(Cpdfutil.RGB (0., 0., 0.)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (contents_of_file filename)) with
     e -> handle_error "textToPDFPaper" e; err_int
 
 let textToPDFMemory width height fontname fontsize rawbytes =
@@ -2758,7 +2717,7 @@ let textToPDFMemory width height fontname fontsize rawbytes =
          ~process_struct_tree:false
          ~papersize:(Pdfpaper.make Pdfunits.PdfPoint width height)
          ~font:(fontpack_of_fontname fontname)
-         ~fontsize (Pdfio.bytes_of_raw rawbytes)) with
+         ~fontsize ~colour:(Cpdfutil.RGB (0., 0., 0.)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (Pdfio.bytes_of_raw rawbytes)) with
     e -> handle_error "textToPDFMemory" e; err_int
 
 let textToPDFPaperMemory papersize fontname fontsize rawbytes =
@@ -2768,7 +2727,7 @@ let textToPDFPaperMemory papersize fontname fontsize rawbytes =
          ~process_struct_tree:false
          ~papersize:(papersize_of_int papersize)
          ~font:(fontpack_of_fontname fontname)
-         ~fontsize (Pdfio.bytes_of_raw rawbytes)) with
+         ~fontsize ~colour:(Cpdfutil.RGB (0., 0., 0.)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (Pdfio.bytes_of_raw rawbytes)) with
     e -> handle_error "textToPDFPaperMemory" e; err_int
 
 let fromJPEGMemory rawbytes =
@@ -3171,19 +3130,19 @@ let draft pdf range boxes =
 
 let blackText pdf range =
   try
-    update_pdf (Cpdftweak.blacktext (Cpdfaddtext.RGB (0., 0., 0.)) (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdftweak.blacktext (Cpdfutil.RGB (0., 0., 0.)) (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "blackText" e; err_unit
 
 let blackLines pdf range =
   try
-    update_pdf (Cpdftweak.blacklines (Cpdfaddtext.RGB (0., 0., 0.)) (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdftweak.blacklines (Cpdfutil.RGB (0., 0., 0.)) (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "blackLines" e; err_unit
 
 let blackFills pdf range =
   try
-    update_pdf (Cpdftweak.blackfills (Cpdfaddtext.RGB (0., 0., 0.)) (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdftweak.blackfills (Cpdfutil.RGB (0., 0., 0.)) (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "blackFills" e; err_unit
 

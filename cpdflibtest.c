@@ -1083,12 +1083,12 @@ int main(int argc, char **argv) {
   /* CHAPTER 15. PDF and JSON */
   printf("***** CHAPTER 15. PDF and JSON\n");
   printf("---cpdf_outputJSON()\n");
-  int json = cpdf_fromFile("/Users/john/Dropbox/___massimoutf8/2440525_5_PP_2850x2005_x44.pdf", "");
+  //int json = cpdf_fromFile("/Users/john/Dropbox/___massimoutf8/2440525_5_PP_2850x2005_x44.pdf", "");
   //cpdf_outputJSON("testoutputs/15json.json", false, false, false, json);
   //prerr();
   //cpdf_outputJSON("testoutputs/15jsonnostream.json", false, true, false, json);
   //prerr();
-  cpdf_outputJSON("testoutputs/15jsonparsed.json", true, true, true, json);
+  //cpdf_outputJSON("testoutputs/15jsonparsed.json", true, true, true, json);
   prerr();
   //cpdf_outputJSON("testoutputs/15jsondecomp.json", false, false, true, json);
   //prerr();

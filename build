@@ -11,7 +11,7 @@ mlfiles=(cpdflib)
 mlifiles=(cpdflib)
 mllibs=()
 ocamlfind=ocamlfind
-ocamlfind_packs=(camlpdf cpdf)
+ocamlfind_packs=(unix camlpdf cpdf)
 stubs=(camlpdf)
 
 #Extract some information from ocamlc and set up basic parameters
@@ -95,6 +95,13 @@ stub_members=$(ar t ${thefile}${therest} | grep -v '__.*')
 ( cd tmp_asmrun && ar x ${thefile}${therest} )
 for mem in $stub_members; do ar rc lib${libname}.a tmp_asmrun/$mem; done
 done
+#unix C stubs (cpdf depends on unix). Extract separately and prefix names,
+#since some members (e.g. signals.n.o) clash with libasmrun.a's
+mkdir -p tmp_unix
+unix_members=$(ar t ${libdir}/libunixnat.a | grep -v '__.*')
+( cd tmp_unix && ar x ${libdir}/libunixnat.a )
+for mem in $unix_members; do mv tmp_unix/$mem tmp_unix/unix_$mem; ar rc lib${libname}.a tmp_unix/unix_$mem; done
+rm -rf tmp_unix
 ( cd tmp_asmrun && ar x ${libdir}/libasmrun.a )
 for mem in $asmrun_members; do ar rc lib${libname}.a tmp_asmrun/$mem; done
 for x in "${cfiles[o]}"
