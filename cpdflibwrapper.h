@@ -9,10 +9,10 @@
 /* CHAPTER 0. Preliminaries */
 
 /* The function cpdf_startup(argv) must be called before using the library. */
-void cpdf_startup(char **);
+void cpdf_startup(char**);
 
 /* Return the version of the cpdflib library as a string */
-char *cpdf_version();
+char* cpdf_version();
 
 /*
  * Some operations have a fast mode. The default is 'slow' mode, which works
@@ -28,7 +28,7 @@ void cpdf_setSlow();
 void cpdf_embedStd14(int);
 
 /* Set the directory to load Standard 14 fonts for embedding. */
-void cpdf_embedStd14Dir(char *);
+void cpdf_embedStd14Dir(char*);
 
 /*
  * Errors. cpdf_lastError and cpdf_lastErrorString hold information about the
@@ -38,12 +38,12 @@ void cpdf_embedStd14Dir(char *);
  * recent cpdf call.
  */
 extern int cpdf_lastError;
-extern char *cpdf_lastErrorString;
+extern char* cpdf_lastErrorString;
 
 /* In some contexts, for example, .NET or JNI, constants in DLLs can be
  * difficult or impossible to access. We provide functions in addition. */
 int cpdf_fLastError(void);
-char *cpdf_fLastErrorString(void);
+char* cpdf_fLastErrorString(void);
 
 /* cpdf_clearError clears the current error state. */
 void cpdf_clearError(void);
@@ -77,14 +77,14 @@ int cpdf_fromFileLazy(const char[], const char[]);
  * cpdf_fromMemory(data, length, userpw) loads a file from memory, given a
  * pointer and a length, and the user password.
  */
-int cpdf_fromMemory(void *, int, const char[]);
+int cpdf_fromMemory(void*, int, const char[]);
 
 /*
  * cpdf_fromMemory(data, length, userpw) loads a file from memory, given a
  * pointer and a length, and the user password, but lazily like
  * cpdf_fromFileLazy.
  */
-int cpdf_fromMemoryLazy(void *, int, const char[]);
+int cpdf_fromMemoryLazy(void*, int, const char[]);
 
 /* Remove a PDF from memory, given its number. */
 void cpdf_deletePdf(int);
@@ -103,7 +103,7 @@ void cpdf_replacePdf(int, int);
  */
 int cpdf_startEnumeratePDFs(void);
 int cpdf_enumeratePDFsKey(int);
-char *cpdf_enumeratePDFsInfo(int);
+char* cpdf_enumeratePDFsInfo(int);
 void cpdf_endEnumeratePDFs(void);
 
 /* Convert a figure in centimetres to points (72 points to 1 inch) */
@@ -168,7 +168,7 @@ int cpdf_parsePagespec(int, const char[]);
  * range. For example, the range containing 1,2,3,6,7,8 in a document of 8
  * pages might yield "1-3,6-end"
  */
-char *cpdf_stringOfPagespec(int, int);
+char* cpdf_stringOfPagespec(int, int);
 
 /* cpdf_blankRange() creates a range with no pages in. */
 int cpdf_blankRange(void);
@@ -274,7 +274,7 @@ void cpdf_toFileExt(int, const char[], int, int, int, int, int);
  * processing will not automatically be compressed when writing. Call
  * cpdf_compress() first.
  */
-void *cpdf_toMemory(int, int, int, int *);
+void* cpdf_toMemory(int, int, int, int*);
 
 /*
  * cpdf_isEncrypted(pdf) returns true if a documented is encrypted, false
@@ -331,7 +331,7 @@ enum cpdf_encryptionMethod {
  * permission_length, owner_password, user password, linearize, makeid,
  * filename) writes a file as encrypted.
  */
-void cpdf_toFileEncrypted(int, int, int *, int, const char[], const char[], int,
+void cpdf_toFileEncrypted(int, int, int*, int, const char[], const char[], int,
                           int, const char[]);
 
 /*
@@ -340,7 +340,7 @@ void cpdf_toFileEncrypted(int, int, int *, int, const char[], const char[], int,
  * preserve_objstm, generate_objstm, compress_objstm, filename) WARNING: the
  * pdf argument will be invalid after this call, and should be discarded.
  */
-void cpdf_toFileEncryptedExt(int, int, int *, int, const char[], const char[],
+void cpdf_toFileEncryptedExt(int, int, int*, int, const char[], const char[],
                              int, int, int, int, int, const char[]);
 
 /*
@@ -358,7 +358,7 @@ enum cpdf_encryptionMethod cpdf_encryptionKind(int);
 /* cpdf_loadFont(name, filename) loads a TrueType font from the given file
  * name, and names it. It may then be used when adding text or drawing, using
  * the name in place of a standard font name. */
-void cpdf_loadFont(char *, char *);
+void cpdf_loadFont(char*, char*);
 
 /* CHAPTER 2. Merging and Splitting */
 
@@ -366,7 +366,7 @@ void cpdf_loadFont(char *, char *);
  * cpdf_mergeSimple(pdfs, length) given an array of PDFs, and its length,
  * merges the files into a new one, which is returned.
  */
-int cpdf_mergeSimple(int *, int);
+int cpdf_mergeSimple(int*, int);
 
 /*
  * cpdf_merge(pdfs, len, retain_numbering, remove_duplicate_fonts) merges the
@@ -374,7 +374,7 @@ int cpdf_mergeSimple(int *, int);
  * remove_duplicate_fonts is true, duplicate fonts are merged. This is useful
  * when the source documents for merging originate from the same source.
  */
-int cpdf_merge(int *, int, int, int);
+int cpdf_merge(int*, int, int, int);
 
 /*
  * cpdf_mergeSame(pdfs, len, retain_numbering, remove_duplicate_fonts,
@@ -383,7 +383,7 @@ int cpdf_merge(int *, int, int, int);
  * pick from each PDF. This avoids duplication of information when multiple
  * discrete parts of a source PDF are included.
  */
-int cpdf_mergeSame(int *, int, int, int, int *);
+int cpdf_mergeSame(int*, int, int, int, int*);
 
 /*
  * cpdf_selectPages(pdf, range) returns a new document which just those pages
@@ -619,7 +619,7 @@ int cpdf_getBookmarkLevel(int);
 int cpdf_getBookmarkPage(int, int);
 
 /* cpdf_getBookmarkText returns the text of bookmark (0...(n - 1)). */
-char *cpdf_getBookmarkText(int);
+char* cpdf_getBookmarkText(int);
 
 /* cpdf_getBookmarkOpenStatus(pdf) is true if the bookmark is open. */
 int cpdf_getBookmarkOpenStatus(int);
@@ -663,11 +663,11 @@ void cpdf_endSetBookmarkInfo(int);
 
 /* cpdf_getBookmarksJSON(pdf, length) returns the bookmark data and sets the
  * length. */
-void *cpdf_getBookmarksJSON(int, int *);
+void* cpdf_getBookmarksJSON(int, int*);
 
 /* cpdf_setBookmarksJSON(pdf, data, datalength) sets the bookmarks from JSON
  * bookmark data. */
-void cpdf_setBookmarksJSON(int, void *, int);
+void cpdf_setBookmarksJSON(int, void*, int);
 
 /* cpdf_tableOfContents(pdf, font, fontsize, title, bookmark) typesets a table
  * of contents from existing bookmarks and prepends it to the document. If
@@ -767,18 +767,18 @@ int cpdf_combinePages(int, int);
  */
 
 /* The standard fonts */
-char *cpdf_timesRoman = "Times-Roman";
-char *cpdf_timesBold = "Times-Bold";
-char *cpdf_timesItalic = "Times-Italic";
-char *cpdf_timesBoldItalic = "Times-BoldItalic";
-char *cpdf_helvetica = "Helvetica";
-char *cpdf_helveticaBold = "Helvetica-Bold";
-char *cpdf_helveticaOblique = "Helvetica-Oblique";
-char *cpdf_helveticaBoldOblique = "Helvetica-BoldOblique";
-char *cpdf_courier = "Courier";
-char *cpdf_courierBold = "Courier-Bold";
-char *cpdf_courierOblique = "Courier-Oblique";
-char *cpdf_courierBoldOblique = "Courier-BoldOblique";
+char* cpdf_timesRoman = "Times-Roman";
+char* cpdf_timesBold = "Times-Bold";
+char* cpdf_timesItalic = "Times-Italic";
+char* cpdf_timesBoldItalic = "Times-BoldItalic";
+char* cpdf_helvetica = "Helvetica";
+char* cpdf_helveticaBold = "Helvetica-Bold";
+char* cpdf_helveticaOblique = "Helvetica-Oblique";
+char* cpdf_helveticaBoldOblique = "Helvetica-BoldOblique";
+char* cpdf_courier = "Courier";
+char* cpdf_courierBold = "Courier-Bold";
+char* cpdf_courierOblique = "Courier-Oblique";
+char* cpdf_courierBoldOblique = "Courier-BoldOblique";
 
 /* Justifications for multi line text */
 enum cpdf_justification {
@@ -849,7 +849,7 @@ void cpdf_addContent(const char[], int, int, int);
 /* cpdf_stampAsXObject(pdf, range, stamp_pdf) stamps stamp_pdf onto the pages
  * in the given range in pdf as a shared Form XObject. The name of the
  * newly-created XObject is returned. */
-char *cpdf_stampAsXObject(int, int, int);
+char* cpdf_stampAsXObject(int, int, int);
 
 /* CHAPTER 9. Multipage facilities */
 
@@ -917,7 +917,7 @@ void cpdf_twoUpStack(int);
 
 /* Return the annotations from a PDF in JSON format, returning also its length.
  */
-void *cpdf_annotationsJSON(int, int *);
+void* cpdf_annotationsJSON(int, int*);
 
 /* cpdf_removeAnnotations(pdf, range) removes all annotations from pages in the
  * given range. */
@@ -925,7 +925,7 @@ void cpdf_removeAnnotations(int, int);
 
 /* cpdf_setAnnotationsJSON(pdf, data, length) adds the annotations given in
  * JSON format to the PDF, on top of any existing annotations. */
-void cpdf_setAnnotationsJSON(int, void *, int);
+void cpdf_setAnnotationsJSON(int, void*, int);
 
 /* CHAPTER 11. Document Information and Metadata */
 
@@ -941,11 +941,11 @@ int cpdf_hasObjectStreams(int);
 
 /* cpdf_id1(pdfs) returns the first ID string of the PDF, if any, in
  * hexadecimal string format. */
-char *cpdf_id1(int);
+char* cpdf_id1(int);
 
 /* cpdf_id2(pdfs) returns the second ID string of the PDF, if any, in
  * hexadecimal string format. */
-char *cpdf_id2(int);
+char* cpdf_id2(int);
 
 /* cpdf_hasAcroForm returns true if the document has an AcroForm */
 int cpdf_hasAcroForm(int);
@@ -955,7 +955,7 @@ int cpdf_hasAcroForm(int);
  * 0..n - 1 to cpdf_getSubformat to return the strings. Call
  * cpdf_endGetSubformats() to clean up. */
 int cpdf_startGetSubformats(int);
-char *cpdf_getSubformat(int);
+char* cpdf_getSubformat(int);
 void cpdf_endGetSubformats(void);
 
 /* cpdf_getVersion(pdf) returns the minor version number of a document. */
@@ -965,55 +965,55 @@ int cpdf_getVersion(int);
 int cpdf_getMajorVersion(int);
 
 /* cpdf_getTitle(pdf) returns the title of a document. */
-char *cpdf_getTitle(int);
+char* cpdf_getTitle(int);
 
 /* cpdf_getAuthor(pdf) returns the author of a document. */
-char *cpdf_getAuthor(int);
+char* cpdf_getAuthor(int);
 
 /* cpdf_getSubject(pdf) returns the subject of a document. */
-char *cpdf_getSubject(int);
+char* cpdf_getSubject(int);
 
 /* cpdf_getKeywords(pdf) returns the keywords of a document. */
-char *cpdf_getKeywords(int);
+char* cpdf_getKeywords(int);
 
 /* cpdf_getCreator(pdf) returns the creator of a document. */
-char *cpdf_getCreator(int);
+char* cpdf_getCreator(int);
 
 /* cpdf_getProducer(pdf) returns the producer of a document. */
-char *cpdf_getProducer(int);
+char* cpdf_getProducer(int);
 
 /* cpdf_getCreationDate(pdf) returns the creation date of a document. */
-char *cpdf_getCreationDate(int);
+char* cpdf_getCreationDate(int);
 
 /* cpdf_getModificationDate(pdf) returns the modification date of a document. */
-char *cpdf_getModificationDate(int);
+char* cpdf_getModificationDate(int);
 
 /* cpdf_getTitleXMP(pdf) returns the XMP title of a document. */
-char *cpdf_getTitleXMP(int);
+char* cpdf_getTitleXMP(int);
 
 /* cpdf_getAuthorXMP(pdf) returns the XMP author of a document. */
-char *cpdf_getAuthorXMP(int);
+char* cpdf_getAuthorXMP(int);
 
 /* cpdf_getSubjectXMP(pdf) returns the XMP subject of a document. */
-char *cpdf_getSubjectXMP(int);
+char* cpdf_getSubjectXMP(int);
 
 /* cpdf_getKeywordsXMP(pdf) returns the XMP keywords of a document. */
-char *cpdf_getKeywordsXMP(int);
+char* cpdf_getKeywordsXMP(int);
 
 /* cpdf_getCreatorXMP(pdf) returns the XMP creator of a document. */
-char *cpdf_getCreatorXMP(int);
+char* cpdf_getCreatorXMP(int);
 
 /* cpdf_getProducerXMP(pdf) returns the XMP producer of a document. */
-char *cpdf_getProducerXMP(int);
+char* cpdf_getProducerXMP(int);
 
 /* cpdf_getCreationDateXMP(pdf) returns the XMP creation date of a document. */
-char *cpdf_getCreationDateXMP(int);
+char* cpdf_getCreationDateXMP(int);
 
 /*
  * cpdf_getModificationDateXMP(pdf) returns the XMP modification date of a
  * document.
  */
-char *cpdf_getModificationDateXMP(int);
+char* cpdf_getModificationDateXMP(int);
 
 /* cpdf_setTitle(pdf) sets the title of a document. */
 void cpdf_setTitle(int, const char[]);
@@ -1076,15 +1076,15 @@ void cpdf_setModificationDateXMP(int, const char[]);
  * cpdf_getDateComponents(datestring, year, month, day, hour, minute, second,
  * hour_offset, minute_offset) returns the components from a PDF date string.
  */
-void cpdf_getDateComponents(const char[], int *, int *, int *, int *, int *,
-                            int *, int *, int *);
+void cpdf_getDateComponents(const char[], int*, int*, int*, int*, int*, int*,
+                            int*, int*);
 
 /*
  * cpdf_dateStringOfComponents(year, month, day, hour, minute, second,
  * hour_offset, minute_offset) builds a PDF date string from individual
  * components.
  */
-char *cpdf_dateStringOfComponents(int, int, int, int, int, int, int, int);
+char* cpdf_dateStringOfComponents(int, int, int, int, int, int, int, int);
 
 /*
  * cpdf_getPageRotation(pdf, pagenumber) gets the viewing rotation for a
@@ -1109,11 +1109,11 @@ int cpdf_hasBox(int, int, const char[]);
  * min y, max y in points. Only succeeds if such a box exists, as checked by
  * cpdf_hasBox.
  */
-void cpdf_getMediaBox(int, int, double *, double *, double *, double *);
-void cpdf_getCropBox(int, int, double *, double *, double *, double *);
-void cpdf_getTrimBox(int, int, double *, double *, double *, double *);
-void cpdf_getArtBox(int, int, double *, double *, double *, double *);
-void cpdf_getBleedBox(int, int, double *, double *, double *, double *);
+void cpdf_getMediaBox(int, int, double*, double*, double*, double*);
+void cpdf_getCropBox(int, int, double*, double*, double*, double*);
+void cpdf_getTrimBox(int, int, double*, double*, double*, double*);
+void cpdf_getArtBox(int, int, double*, double*, double*, double*);
+void cpdf_getBleedBox(int, int, double*, double*, double*, double*);
 
 /*
  * These functions set a box given the document, page range, min x, max x,
@@ -1127,7 +1127,7 @@ void cpdf_setBleedBox(int, int, double, double, double, double);
 
 /* cpdf_pageInfoJSON(pdf, size) returns JSON data for the page
 information, and fills in the return length. */
-void *cpdf_pageInfoJSON(int, int *);
+void* cpdf_pageInfoJSON(int, int*);
 
 /* cpdf_markTrapped(pdf) marks a document as trapped. */
 void cpdf_markTrapped(int);
@@ -1220,7 +1220,7 @@ void cpdf_openAtPage(int, int, int);
 
 /* cpdf_openAtPageCustom(pdf, destination) sets the PDF to open at the
  * destination described by the string. */
-void cpdf_openAtPageCustom(int, char *);
+void cpdf_openAtPageCustom(int, char*);
 
 /*
  * cpdf_setMetadataFromFile(pdf, filename) set the XMP metadata of a
@@ -1232,13 +1232,13 @@ void cpdf_setMetadataFromFile(int, const char[]);
  * cpdf_setMetadataFromByteArray(pdf, data, length) set the XMP metadata from
  * an array of bytes.
  */
-void cpdf_setMetadataFromByteArray(int, void *, int);
+void cpdf_setMetadataFromByteArray(int, void*, int);
 
 /*
  * cpdf_getMetadata(pdf, length) returns the XMP metadata and fills in
  * length.
  */
-void *cpdf_getMetadata(int, int *);
+void* cpdf_getMetadata(int, int*);
 
 /* cpdf_removeMetadata(pdf) removes the XMP metadata from a document. */
 void cpdf_removeMetadata(int);
@@ -1283,7 +1283,7 @@ void cpdf_removePageLabels(int);
  * cpdf_getPageLabelStringForPage(pdf, page number) calculates the full label
  * string for a given page, and returns it.
  */
-char *cpdf_getPageLabelStringForPage(int, int);
+char* cpdf_getPageLabelStringForPage(int, int);
 
 /*
  * Get page label data. Call cpdf_startGetPageLabels to find out how many
@@ -1306,14 +1306,14 @@ char *cpdf_getPageLabelStringForPage(int, int);
  */
 int cpdf_startGetPageLabels(int);
 enum cpdf_pageLabelStyle cpdf_getPageLabelStyle(int);
-char *cpdf_getPageLabelPrefix(int);
+char* cpdf_getPageLabelPrefix(int);
 int cpdf_getPageLabelOffset(int);
 int cpdf_getPageLabelRange(int);
 void cpdf_endGetPageLabels();
 
 /* cpdf_compositionJSON(filesize, pdf, size) returns the composition data in
  * JSON format, filling in the return length. */
-void *cpdf_compositionJSON(int, int, int *);
+void* cpdf_compositionJSON(int, int, int*);
 
 /* CHAPTER 12. File Attachments */
 
@@ -1333,13 +1333,13 @@ void cpdf_attachFileToPage(const char[], int, int);
  * cpdf_attachFileFromMemory(memory, length, filename, pdf) attaches from
  * memory, just like cpdf_attachFile.
  */
-void cpdf_attachFileFromMemory(void *, int, const char[], int);
+void cpdf_attachFileFromMemory(void*, int, const char[], int);
 
 /*
  * cpdf_attachFileToPageFromMemory(memory, length, filename, pdf, pagenumber)
  * attaches from memory, just like cpdf_attachFileToPage.
  */
-void cpdf_attachFileToPageFromMemory(void *, int, const char[], int, int);
+void cpdf_attachFileToPageFromMemory(void*, int, const char[], int, int);
 
 /* Remove all page- and document-level attachments from a document. */
 void cpdf_removeAttachedFiles(int);
@@ -1356,7 +1356,7 @@ void cpdf_startGetAttachments(int);
 int cpdf_numberGetAttachments(void);
 
 /* Get the name of the attachment. */
-char *cpdf_getAttachmentName(int);
+char* cpdf_getAttachmentName(int);
 
 /* Gets the page number. 0 = document level. */
 int cpdf_getAttachmentPage(int);
@@ -1365,7 +1365,7 @@ int cpdf_getAttachmentPage(int);
  * cpdf_getAttachmentData(serial number, length) returns a pointer to the
  * data, and its length.
  */
-void *cpdf_getAttachmentData(int, int *);
+void* cpdf_getAttachmentData(int, int*);
 
 /* Clean up after getting attachments. */
 void cpdf_endGetAttachments(void);
@@ -1377,14 +1377,14 @@ void cpdf_endGetAttachments(void);
  * data. Finally, call cpdf_endGetImages to clean up. */
 int cpdf_startGetImages(int);
 int cpdf_getImageObjNum(int);
-char *cpdf_getImagePages(int);
-char *cpdf_getImageName(int);
+char* cpdf_getImagePages(int);
+char* cpdf_getImageName(int);
 int cpdf_getImageWidth(int);
 int cpdf_getImageHeight(int);
 int cpdf_getImageSize(int);
 int cpdf_getImageBPC(int);
-char *cpdf_getImageColSpace(int);
-char *cpdf_getImageFilter(int);
+char* cpdf_getImageColSpace(int);
+char* cpdf_getImageFilter(int);
 void cpdf_endGetImages(void);
 
 /*
@@ -1398,7 +1398,7 @@ void cpdf_endGetImages(void);
  */
 int cpdf_startGetImageResolution(int, double);
 int cpdf_getImageResolutionPageNumber(int);
-char *cpdf_getImageResolutionImageName(int);
+char* cpdf_getImageResolutionImageName(int);
 int cpdf_getImageResolutionXPixels(int);
 int cpdf_getImageResolutionYPixels(int);
 double cpdf_getImageResolutionXRes(int);
@@ -1407,10 +1407,10 @@ int cpdf_getImageResolutionObjNum(int);
 void cpdf_endGetImageResolution(void);
 
 /* Get image resolution data in JSON format */
-void *cpdf_imageResolutionJSON(int, int *, float);
+void* cpdf_imageResolutionJSON(int, int*, float);
 
 /* Get image data in JSON format */
-void *cpdf_imagesJSON(int, int *);
+void* cpdf_imagesJSON(int, int*);
 
 /* CHAPTER 14. Fonts. */
 
@@ -1424,14 +1424,14 @@ void *cpdf_imagesJSON(int, int *);
 void cpdf_startGetFontInfo(int);
 int cpdf_numberFonts(void);
 int cpdf_getFontPage(int);
-char *cpdf_getFontName(int);
-char *cpdf_getFontType(int);
-char *cpdf_getFontEncoding(int);
+char* cpdf_getFontName(int);
+char* cpdf_getFontType(int);
+char* cpdf_getFontEncoding(int);
 void cpdf_endGetFontInfo(void);
 
 /* cpdf_fontsJSON(pdf, size) returns JSON data for the font list, and fills
  * in the return length. */
-void *cpdf_fontsJSON(int, int *);
+void* cpdf_fontsJSON(int, int*);
 
 /* cpdf_removeFonts(pdf) removes all font data from a file. */
 void cpdf_removeFonts(int);
@@ -1457,13 +1457,13 @@ void cpdf_outputJSON(const char[], int, int, int, int);
 
 /* cpdf_outputJSONMemory(parse_content, no_stream_data, pdf, size) is like
  * outputJSON, but it writes to a buffer in memory. The length is filled in. */
-void *cpdf_outputJSONMemory(int, int, int, int, int *);
+void* cpdf_outputJSONMemory(int, int, int, int, int*);
 
 /* Load a PDF from a JSON file given its filename. */
 int cpdf_fromJSON(const char[]);
 
 /* Load a PDF from a JSON file in memory, given the buffer and its length. */
-int cpdf_fromJSONMemory(void *, int);
+int cpdf_fromJSONMemory(void*, int);
 
 /* CHAPTER 16. Optional Content Groups */
 
@@ -1472,7 +1472,7 @@ int cpdf_fromJSONMemory(void *, int);
 int cpdf_startGetOCGList(int pdf);
 
 /* Retrieve an OCG name, given its serial number 0..<n - 1>. */
-char *cpdf_OCGListEntry(int i);
+char* cpdf_OCGListEntry(int i);
 
 /* End retrieval of optional content group names. */
 void cpdf_endGetOCGList(void);
@@ -1511,7 +1511,7 @@ int cpdf_textToPDF(double, double, const char[], double, const char[]);
 /* cpdf_textToPDFMemory(w, h, font, fontsize, data, length) typesets a UTF8 text
  * file ragged right on a page of size w * h in points in the given font and
  * font size. */
-int cpdf_textToPDFMemory(double, double, const char[], double, void *, int);
+int cpdf_textToPDFMemory(double, double, const char[], double, void*, int);
 
 /* cpdf_textToPDF(papersize, font, fontsize, filename) typesets a UTF8 text file
  * ragged right on a page of the given size in the given font and font size. */
@@ -1520,7 +1520,7 @@ int cpdf_textToPDFPaper(int, const char[], double, const char[]);
 /* cpdf_textToPDFMemory(papersize font, fontsize, data, length) typesets a UTF8
  * text file ragged right on a page of the given size in the given font and
  * font size. */
-int cpdf_textToPDFPaperMemory(int, const char[], double, void *, int);
+int cpdf_textToPDFPaperMemory(int, const char[], double, void*, int);
 
 /* cpdf_fromPNG(filename) builds a PDF from a non-interlaced non-transparent
  * PNG. */
@@ -1528,13 +1528,13 @@ int cpdf_fromPNG(const char[]);
 
 /* cpdf_fromPNGMemory(data, length) builds a PDF from a non-interlaced
  * non-transparent PNG. */
-int cpdf_fromPNGMemory(void *, int);
+int cpdf_fromPNGMemory(void*, int);
 
 /* cpdf_fromJPEG(filename) builds a PDF from a JPEG. */
 int cpdf_fromJPEG(const char[]);
 
 /* cpdf_fromJPEGMemory(data, length) builds a PDF from a JPEG. */
-int cpdf_fromJPEGMemory(void *, int);
+int cpdf_fromJPEGMemory(void*, int);
 
 /* CHAPTER 18. Drawing on PDFs */
 
@@ -1549,7 +1549,7 @@ void cpdf_drawEnd(int, int);
 /* cpdf_drawExtended(pdf, range, underneath, bates, filename) is the same as
  * cpdf_drawEnd, but provides the special parameters which may be required when
  * using cpdf_drawSText. */
-void cpdf_drawEndExtended(int, int, int, int, char *);
+void cpdf_drawEndExtended(int, int, int, int, char*);
 
 /* cpdf_drawRect(x, y, w, h) adds a rectangle to the current path. */
 void cpdf_drawRect(double, double, double, double);
@@ -1650,7 +1650,7 @@ void cpdf_drawJoin(enum cpdf_join);
 void cpdf_drawMiter(double);
 
 /* cpdf_drawDash(dash description) sets the line dash style. */
-void cpdf_drawDash(char *);
+void cpdf_drawDash(char*);
 
 /* cpdf_drawPush() saves the current graphics state on the stack. */
 void cpdf_drawPush(void);
@@ -1686,34 +1686,34 @@ void cpdf_drawMShearY(double, double, double);
 void cpdf_drawXObjBBox(double, double, double, double);
 
 /* cpdf_drawXObj(name) begins the storing of an XObject. */
-void cpdf_drawXObj(char *);
+void cpdf_drawXObj(char*);
 
 /* cpdf_drawEndXObj() ends the storing of an XObject. */
 void cpdf_drawEndXObj(void);
 
 /* cpdf_drawUse(name) uses the named XObject. */
-void cpdf_drawUse(char *);
+void cpdf_drawUse(char*);
 
 /* cpdf_drawJPEG(name, filename) loads a JPEG from the given file, storing it
  * under the given name. */
-void cpdf_drawJPEG(char *, char *);
+void cpdf_drawJPEG(char*, char*);
 
 /* cpdf_drawJPEGMemory(name, data, length) loads a JPEG from the given file,
  * storing it under the given name. */
-void cpdf_drawJPEGMemory(char *, void *, int);
+void cpdf_drawJPEGMemory(char*, void*, int);
 
 /* cpdf_drawPNG(name, filename) loads a non-interlaced non-transparent
  * PNG from the given file, storing it under the given name. */
-void cpdf_drawPNG(char *, char *);
+void cpdf_drawPNG(char*, char*);
 
 /* cpdf_drawPNG(name, data, length) loads a non-interlaced non-transparent
  * PNG from the given file, storing it under the given name. */
-void cpdf_drawPNGMemory(char *, void *, int);
+void cpdf_drawPNGMemory(char*, void*, int);
 
 /* cpdf_drawImage(name) draws a stored image. To draw at the expected size, it
  * is required to scale the Current Transformation Matrix by the width and
  * height of the image. */
-void cpdf_drawImage(char *);
+void cpdf_drawImage(char*);
 
 /* cpdf_drawFillOpacity(n) sets the fill opacity. */
 void cpdf_drawFillOpacity(double);
@@ -1728,18 +1728,18 @@ void cpdf_drawBT(void);
 void cpdf_drawET(void);
 
 /* cpdf_drawFont(fontname) sets the font. */
-void cpdf_drawFont(char *);
+void cpdf_drawFont(char*);
 
 /* cpdf_drawFontSize(n) sets the font size. */
 void cpdf_drawFontSize(double);
 
 /* cpdf_drawText(text) draws text. */
-void cpdf_drawText(char *);
+void cpdf_drawText(char*);
 
 /* cpdf_drawSText(text) draws text with %Specials. You may need to use
  * cpdf_drawEndExtended instead of cpdf_drawEnd later, to provide the extra
  * information required. */
-void cpdf_drawSText(char *);
+void cpdf_drawSText(char*);
 
 /* cpdf_drawLeading(n) sets the leading. */
 void cpdf_drawLeading(double);
@@ -1829,7 +1829,7 @@ void cpdf_replaceDictEntrySearch(int, const char[], const char[], const char[]);
 
 /* cpdf_getDictEntries(pdf, key, length) returns a JSON array containing any
  * and all values associated with the given key, and fills in its length. */
-void *cpdf_getDictEntries(int, const char[], int *);
+void* cpdf_getDictEntries(int, const char[], int*);
 
 /*
  * cpdf_removeClipping(pdf, range) removes all clipping from pages in the

@@ -13,7 +13,7 @@ void prerr(void) {
   cpdf_clearError();
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
   /* CHAPTER 0. Preliminaries */
   printf("***** CHAPTER 0. Preliminaries\n");
   printf("---cpdf_startup()\n");
@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
   prerr();
   int buflen;
   printf("---cpdf_toMemory()\n");
-  void *buf = cpdf_toMemory(f, false, false, &buflen);
+  void* buf = cpdf_toMemory(f, false, false, &buflen);
   printf("---cpdf_fromMemory()\n");
   int frommem = cpdf_fromMemory(buf, buflen, "");
   cpdf_toFile(frommem, "testoutputs/01fromMemory.pdf", false, false);
@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
   for (int x = 0; x < numpdfs; x++) {
     int key = cpdf_enumeratePDFsKey(x);
     prerr();
-    char *info = cpdf_enumeratePDFsInfo(x);
+    char* info = cpdf_enumeratePDFsInfo(x);
     prerr();
   }
   cpdf_endEnumeratePDFs();
@@ -418,7 +418,7 @@ int main(int argc, char **argv) {
   for (int x = 0; x < 1; x++) {
     int level = cpdf_getBookmarkLevel(x);
     int page = cpdf_getBookmarkPage(markspdf, x);
-    char *text = cpdf_getBookmarkText(x);
+    char* text = cpdf_getBookmarkText(x);
     int open = cpdf_getBookmarkOpenStatus(x);
     printf(
         "Bookmark at level %i points to page %i and has text \"%s\" and open "
@@ -444,7 +444,7 @@ int main(int argc, char **argv) {
   printf("---cpdf_getBookmarksJSON()\n");
   int marksjson = cpdf_fromFile("cpdflibmanual.pdf", "");
   int markslength;
-  void *marksdata = cpdf_getBookmarksJSON(marksjson, &markslength);
+  void* marksdata = cpdf_getBookmarksJSON(marksjson, &markslength);
   printf("Contains %i bytes of data\n", markslength);
   printf("---cpdf_setBookmarksJSON()\n");
   cpdf_setBookmarksJSON(marksjson, marksdata, markslength);
@@ -537,7 +537,7 @@ int main(int argc, char **argv) {
   int logo = cpdf_fromFile("logo.pdf", "");
   int r_undoc = cpdf_all(undoc);
   printf("---cpdf_stampAsXObject()\n");
-  char *name = cpdf_stampAsXObject(undoc, r_undoc, logo);
+  char* name = cpdf_stampAsXObject(undoc, r_undoc, logo);
   prerr();
   char content[200];
   sprintf(content,
@@ -637,7 +637,7 @@ int main(int argc, char **argv) {
   int annot = cpdf_fromFile("cpdflibmanual.pdf", "");
   int annotlength;
   printf("---cpdf_annotationsJSON()\n");
-  void *data = cpdf_annotationsJSON(annot, &annotlength);
+  void* data = cpdf_annotationsJSON(annot, &annotlength);
   printf("Contains %i bytes of data\n", annotlength);
   printf("---cpdf_removeAnnotations()\n");
   int r_annot = cpdf_range(1, 1);
@@ -658,58 +658,58 @@ int main(int argc, char **argv) {
   printf("major version:%i\n", cpdf_getMajorVersion(info));
   prerr();
   printf("---cpdf_getTitle()\n");
-  char *title = cpdf_getTitle(info);
+  char* title = cpdf_getTitle(info);
   printf("title: %s\n", title);
   printf("---cpdf_getAuthor()\n");
-  char *author = cpdf_getAuthor(info);
+  char* author = cpdf_getAuthor(info);
   printf("author: %s\n", author);
   printf("---cpdf_getSubject()\n");
-  char *subject = cpdf_getSubject(info);
+  char* subject = cpdf_getSubject(info);
   printf("subject: %s\n", subject);
   printf("---cpdf_getKeywords()\n");
-  char *keywords = cpdf_getKeywords(info);
+  char* keywords = cpdf_getKeywords(info);
   printf("keywords: %s\n", keywords);
   printf("---cpdf_getCreator()\n");
-  char *creator = cpdf_getCreator(info);
+  char* creator = cpdf_getCreator(info);
   printf("creator: %s\n", creator);
   printf("---cpdf_getProducer()\n");
-  char *producer = cpdf_getProducer(info);
+  char* producer = cpdf_getProducer(info);
   printf("producer: %s\n", producer);
   printf("---cpdf_getCreationDate()\n");
-  char *creationdate = cpdf_getCreationDate(info);
+  char* creationdate = cpdf_getCreationDate(info);
   printf("creationdate: %s\n", creationdate);
   printf("---cpdf_getModificationDate()\n");
-  char *modificationdate = cpdf_getModificationDate(info);
+  char* modificationdate = cpdf_getModificationDate(info);
   printf("modificationdate: %s\n", modificationdate);
   printf("---cpdf_getTitleXMP()\n");
-  char *titleXMP = cpdf_getTitleXMP(info);
+  char* titleXMP = cpdf_getTitleXMP(info);
   printf("titleXMP: %s\n", titleXMP);
   printf("---cpdf_getAuthorXMP()\n");
-  char *authorXMP = cpdf_getAuthorXMP(info);
+  char* authorXMP = cpdf_getAuthorXMP(info);
   printf("authorXMP: %s\n", authorXMP);
   printf("---cpdf_getSubjectXMP()\n");
-  char *subjectXMP = cpdf_getSubjectXMP(info);
+  char* subjectXMP = cpdf_getSubjectXMP(info);
   printf("subjectXMP: %s\n", subjectXMP);
   printf("---cpdf_getKeywordsXMP()\n");
-  char *keywordsXMP = cpdf_getKeywordsXMP(info);
+  char* keywordsXMP = cpdf_getKeywordsXMP(info);
   printf("keywordsXMP: %s\n", keywordsXMP);
   printf("---cpdf_getCreatorXMP()\n");
-  char *creatorXMP = cpdf_getCreatorXMP(info);
+  char* creatorXMP = cpdf_getCreatorXMP(info);
   printf("creatorXMP: %s\n", creatorXMP);
   printf("---cpdf_getProducerXMP()\n");
-  char *producerXMP = cpdf_getProducerXMP(info);
+  char* producerXMP = cpdf_getProducerXMP(info);
   printf("producerXMP: %s\n", producerXMP);
   printf("---cpdf_getCreationDateXMP()\n");
-  char *creationdateXMP = cpdf_getCreationDateXMP(info);
+  char* creationdateXMP = cpdf_getCreationDateXMP(info);
   printf("creationdateXMP: %s\n", creationdateXMP);
   printf("---cpdf_getModificationDateXMP()\n");
-  char *modificationdateXMP = cpdf_getModificationDateXMP(info);
+  char* modificationdateXMP = cpdf_getModificationDateXMP(info);
   printf("modificationdateXMP: %s\n", modificationdateXMP);
   prerr();
   printf("---cpdf_pageInfoJSON()\n");
   int pijson = cpdf_fromFile("cpdflibmanual.pdf", "");
   int pilength;
-  void *pidata = cpdf_pageInfoJSON(pijson, &pilength);
+  void* pidata = cpdf_pageInfoJSON(pijson, &pilength);
   printf("Contains %i bytes of data\n", pilength);
   printf("---cpdf_setTitle()\n");
   cpdf_setTitle(info, "title");
@@ -768,7 +768,7 @@ int main(int argc, char **argv) {
   printf("D:20061108125017Z = %i, %i, %i, %i, %i, %i, %i, %i\n", year, month,
          day, hour, minute, second, hour_offset, minute_offset);
   printf("---cpdf_dateStringOfComponents()\n");
-  char *datestring = cpdf_dateStringOfComponents(
+  char* datestring = cpdf_dateStringOfComponents(
       year, month, day, hour, minute, second, hour_offset, minute_offset);
   printf("%s\n", datestring);
   printf("---cpdf_getPageRotation()\n");
@@ -905,7 +905,7 @@ int main(int argc, char **argv) {
   cpdf_toFile(info, "testoutputs/11metadata2.pdf", false, false);
   int metadata_length;
   printf("---cpdf_getMetadata()\n");
-  void *metadata;
+  void* metadata;
   metadata = cpdf_getMetadata(info, &metadata_length);
   prerr();
   printf("---cpdf_removeMetadata()\n");
@@ -928,7 +928,7 @@ int main(int argc, char **argv) {
   prerr();
   int pl1 = cpdf_getPageLabelStyle(0);
   prerr();
-  char *pl2 = cpdf_getPageLabelPrefix(0);
+  char* pl2 = cpdf_getPageLabelPrefix(0);
   prerr();
   int pl3 = cpdf_getPageLabelOffset(0);
   prerr();
@@ -942,13 +942,13 @@ int main(int argc, char **argv) {
   prerr();
   cpdf_toFile(info, "testoutputs/11pagelabels.pdf", false, false);
   printf("---cpdf_getPageLabelStringForPage()\n");
-  char *pllabel = cpdf_getPageLabelStringForPage(info, 1);
+  char* pllabel = cpdf_getPageLabelStringForPage(info, 1);
   prerr();
   printf("Label string is %s\n", pllabel);
   printf("---cpdf_compositionJSON()\n");
   int compjson = cpdf_fromFile("cpdflibmanual.pdf", "");
   int complength;
-  void *compdata = cpdf_compositionJSON(1000000, compjson, &complength);
+  void* compdata = cpdf_compositionJSON(1000000, compjson, &complength);
   printf("Contains %i bytes of data\n", complength);
   cpdf_deletePdf(compjson);
   cpdf_deletePdf(info);
@@ -965,10 +965,10 @@ int main(int argc, char **argv) {
   cpdf_attachFileToPage("testinputs/image.pdf", attachments, 1);
   prerr();
   printf("---cpdf_attachFileFromMemory()\n");
-  cpdf_attachFileFromMemory((void *)0, 0, "metadata.txt", attachments);
+  cpdf_attachFileFromMemory((void*)0, 0, "metadata.txt", attachments);
   prerr();
   printf("---cpdf_attachFileToPageFromMemory()\n");
-  cpdf_attachFileToPageFromMemory((void *)0, 0, "metadata.txt", attachments, 1);
+  cpdf_attachFileToPageFromMemory((void*)0, 0, "metadata.txt", attachments, 1);
   prerr();
   cpdf_toFile(attachments, "testoutputs/12with_attachments.pdf", false, false);
   printf("---cpdf: get attachments\n");
@@ -1002,14 +1002,14 @@ int main(int argc, char **argv) {
   prerr();
   for (int x = 0; x < n2; x++) {
     int objnum = cpdf_getImageObjNum(x);
-    char *pages = cpdf_getImagePages(x);
-    char *name = cpdf_getImageName(x);
+    char* pages = cpdf_getImagePages(x);
+    char* name = cpdf_getImageName(x);
     int w = cpdf_getImageWidth(x);
     int h = cpdf_getImageHeight(x);
     int size = cpdf_getImageSize(x);
     int bpc = cpdf_getImageBPC(x);
-    char *colspace = cpdf_getImageColSpace(x);
-    char *filter = cpdf_getImageFilter(x);
+    char* colspace = cpdf_getImageColSpace(x);
+    char* filter = cpdf_getImageFilter(x);
     printf("IMAGE: %i, %s, %s, %i, %i, %i, %i, %s, %s\n", objnum, pages, name,
            w, h, size, bpc, colspace, filter);
   }
@@ -1022,7 +1022,7 @@ int main(int argc, char **argv) {
   prerr();
   for (int x = 0; x < n; x++) {
     int page = cpdf_getImageResolutionPageNumber(x);
-    char *name = cpdf_getImageResolutionImageName(x);
+    char* name = cpdf_getImageResolutionImageName(x);
     int xp = cpdf_getImageResolutionXPixels(x);
     int yp = cpdf_getImageResolutionYPixels(x);
     double xres = cpdf_getImageResolutionXRes(x);
@@ -1036,11 +1036,11 @@ int main(int argc, char **argv) {
   prerr();
   printf("---cpdf_imageResolutionJSON()\n");
   int irlength;
-  void *irdata = cpdf_imageResolutionJSON(images, &irlength, 300.);
+  void* irdata = cpdf_imageResolutionJSON(images, &irlength, 300.);
   printf("Contains %i bytes of data\n", irlength);
   prerr();
   printf("---cpdf_imagesJSON()\n");
-  void *irdata2 = cpdf_imagesJSON(images, &irlength);
+  void* irdata2 = cpdf_imagesJSON(images, &irlength);
   printf("Contains %i bytes of data\n", irlength);
   cpdf_deletePdf(images);
   cpdf_deletePdf(images2);
@@ -1065,7 +1065,7 @@ int main(int argc, char **argv) {
   printf("---cpdf_fontsJSON()\n");
   int fontsjson = cpdf_fromFile("cpdflibmanual.pdf", "");
   int fontslength;
-  void *fontsdata = cpdf_fontsJSON(fontsjson, &fontslength);
+  void* fontsdata = cpdf_fontsJSON(fontsjson, &fontslength);
   printf("Contains %i bytes of data\n", fontslength);
   printf("---cpdf_removeFonts()\n");
   int fontrange = cpdf_all(fonts);
@@ -1083,29 +1083,30 @@ int main(int argc, char **argv) {
   /* CHAPTER 15. PDF and JSON */
   printf("***** CHAPTER 15. PDF and JSON\n");
   printf("---cpdf_outputJSON()\n");
-  //int json = cpdf_fromFile("/Users/john/Dropbox/___massimoutf8/2440525_5_PP_2850x2005_x44.pdf", "");
-  //cpdf_outputJSON("testoutputs/15json.json", false, false, false, json);
-  //prerr();
-  //cpdf_outputJSON("testoutputs/15jsonnostream.json", false, true, false, json);
-  //prerr();
-  //cpdf_outputJSON("testoutputs/15jsonparsed.json", true, true, true, json);
+  // int json =
+  // cpdf_fromFile("/Users/john/Dropbox/___massimoutf8/2440525_5_PP_2850x2005_x44.pdf",
+  // ""); cpdf_outputJSON("testoutputs/15json.json", false, false, false, json);
+  // prerr();
+  // cpdf_outputJSON("testoutputs/15jsonnostream.json", false, true, false,
+  // json); prerr(); cpdf_outputJSON("testoutputs/15jsonparsed.json", true,
+  // true, true, json);
   prerr();
-  //cpdf_outputJSON("testoutputs/15jsondecomp.json", false, false, true, json);
-  //prerr();
-  //printf("---cpdf_fromJSON()\n");
-  //int jsonpdf = cpdf_fromJSON("testoutputs/15jsonparsed.json");
-  //prerr();
-  //cpdf_toFile(jsonpdf, "testoutputs/15fromjson.pdf", false, false);
-  //int jbuflen;
-  //printf("---cpdf_outputJSONMemory()\n");
-  //void *jbuf = cpdf_outputJSONMemory(jsonpdf, false, false, false, &jbuflen);
-  //printf("---cpdf_fromJSONMemory()\n");
-  //int jfrommem = cpdf_fromJSONMemory(jbuf, jbuflen);
-  //cpdf_toFile(jfrommem, "testoutputs/15fromJSONMemory.pdf", false, false);
-  //prerr();
-  //cpdf_deletePdf(json);
-  //cpdf_deletePdf(jsonpdf);
-  //cpdf_deletePdf(jfrommem);
+  // cpdf_outputJSON("testoutputs/15jsondecomp.json", false, false, true, json);
+  // prerr();
+  // printf("---cpdf_fromJSON()\n");
+  // int jsonpdf = cpdf_fromJSON("testoutputs/15jsonparsed.json");
+  // prerr();
+  // cpdf_toFile(jsonpdf, "testoutputs/15fromjson.pdf", false, false);
+  // int jbuflen;
+  // printf("---cpdf_outputJSONMemory()\n");
+  // void *jbuf = cpdf_outputJSONMemory(jsonpdf, false, false, false, &jbuflen);
+  // printf("---cpdf_fromJSONMemory()\n");
+  // int jfrommem = cpdf_fromJSONMemory(jbuf, jbuflen);
+  // cpdf_toFile(jfrommem, "testoutputs/15fromJSONMemory.pdf", false, false);
+  // prerr();
+  // cpdf_deletePdf(json);
+  // cpdf_deletePdf(jsonpdf);
+  // cpdf_deletePdf(jfrommem);
 
   /* CHAPTER 16. Optional Content Groups */
   int ocg = cpdf_fromFile("testinputs/has_ocgs.pdf", "");
@@ -1143,8 +1144,8 @@ int main(int argc, char **argv) {
   int ttpdf = cpdf_textToPDF(500.0, 600.0, "A", 8.0, "cpdflibtest.c");
   cpdf_toFile(ttpdf, "testoutputs/17ttpdf.pdf", false, false);
   printf("---cpdf_textToPDFMemory()\n");
-  char *str = "Hello, World!";
-  int ttpdf2 = cpdf_textToPDFMemory(500.0, 600.0, "A", 8.0, (void *)str, 13);
+  char* str = "Hello, World!";
+  int ttpdf2 = cpdf_textToPDFMemory(500.0, 600.0, "A", 8.0, (void*)str, 13);
   cpdf_toFile(ttpdf2, "testoutputs/17ttpdf2.pdf", false, false);
   printf("---cpdf_textToPDFPaper()\n");
   int ttpdfpaper =
@@ -1152,7 +1153,7 @@ int main(int argc, char **argv) {
   cpdf_toFile(ttpdfpaper, "testoutputs/17ttpdfpaper.pdf", false, false);
   printf("---cpdf_textToPDFPaperMemory()\n");
   int ttpdfpaper2 =
-      cpdf_textToPDFPaperMemory(cpdf_a4portrait, "A", 10.0, (void *)str, 13);
+      cpdf_textToPDFPaperMemory(cpdf_a4portrait, "A", 10.0, (void*)str, 13);
   cpdf_toFile(ttpdfpaper2, "testoutputs/17ttpdfpaper2.pdf", false, false);
   printf("---cpdf_fromPNG()\n");
   int png = cpdf_fromPNG("testinputs/png.png");
@@ -1160,7 +1161,7 @@ int main(int argc, char **argv) {
   printf("---cpdf_fromPNGMemory()\n");
   int fd = open("testinputs/png.png", O_RDONLY);
   int len = lseek(fd, 0, SEEK_END);
-  void *pngfile = mmap(0, len, PROT_READ, MAP_PRIVATE, fd, 0);
+  void* pngfile = mmap(0, len, PROT_READ, MAP_PRIVATE, fd, 0);
   int png2 = cpdf_fromPNGMemory(pngfile, len);
   cpdf_toFile(png2, "testoutputs/17png2.pdf", false, false);
   printf("---cpdf_fromJPEG()\n");
@@ -1169,7 +1170,7 @@ int main(int argc, char **argv) {
   printf("---cpdf_fromJPEGMemory()\n");
   int fd2 = open("testinputs/jpg.jpg", O_RDONLY);
   int len2 = lseek(fd2, 0, SEEK_END);
-  void *jpgfile = mmap(0, len2, PROT_READ, MAP_PRIVATE, fd2, 0);
+  void* jpgfile = mmap(0, len2, PROT_READ, MAP_PRIVATE, fd2, 0);
   int jpg2 = cpdf_fromJPEGMemory(jpgfile, len2);
   cpdf_toFile(jpg2, "testoutputs/17jpg2.pdf", false, false);
   cpdf_deletePdf(ttpdf);
@@ -1417,7 +1418,7 @@ int main(int argc, char **argv) {
   printf("---cpdf_drawJPEGMemory()\n");
   int fd3 = open("testinputs/jpg.jpg", O_RDONLY);
   int len3 = lseek(fd3, 0, SEEK_END);
-  void *jpgfile2 = mmap(0, len3, PROT_READ, MAP_PRIVATE, fd3, 0);
+  void* jpgfile2 = mmap(0, len3, PROT_READ, MAP_PRIVATE, fd3, 0);
   cpdf_drawJPEGMemory("A2", jpgfile2, len3);
   printf("---cpdf_drawPNG()\n");
   cpdf_drawPNG("B", "testinputs/png.png");
@@ -1425,7 +1426,7 @@ int main(int argc, char **argv) {
   printf("---cpdf_drawPNGMemory()\n");
   int fd4 = open("testinputs/png.png", O_RDONLY);
   int len4 = lseek(fd4, 0, SEEK_END);
-  void *pngfile2 = mmap(0, len4, PROT_READ, MAP_PRIVATE, fd4, 0);
+  void* pngfile2 = mmap(0, len4, PROT_READ, MAP_PRIVATE, fd4, 0);
   cpdf_drawPNGMemory("B2", pngfile2, len4);
   printf("---cpdf_drawImage()\n");
   cpdf_drawImage("A");
@@ -1592,7 +1593,7 @@ int main(int argc, char **argv) {
   cpdf_toFile(misc15, "testoutputs/99replacedictentrysearch.pdf", false, false);
   printf("---cpdf_getDictEntries()\n");
   int gedlength;
-  void *geddata = cpdf_getDictEntries(misc16, "/Producer", &gedlength);
+  void* geddata = cpdf_getDictEntries(misc16, "/Producer", &gedlength);
   printf("length of entries data = %i\n", gedlength);
   prerr();
   printf("---cpdf_removeClipping()\n");
