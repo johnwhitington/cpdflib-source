@@ -205,6 +205,18 @@ int main(int argc, char** argv) {
   cpdf_deletePdf(merged2);
   cpdf_deletePdf(merged3);
   cpdf_deletePdf(selected);
+  printf("---cpdf_splitOnBookmarks()\n");
+  int splitpdf = cpdf_fromFile("cpdflibmanual.pdf", "");
+  int n_split;
+  int* splits = cpdf_splitOnBookmarks(splitpdf, 0, &n_split);
+  prerr();
+  printf("Split into %i documents\n", n_split);
+  for (int x = 0; x < n_split; x++) {
+    if (x < 3) printf("Document %i has %i pages\n", x, cpdf_pages(splits[x]));
+    cpdf_deletePdf(splits[x]);
+  }
+  cpdf_free(splits);
+  cpdf_deletePdf(splitpdf);
 
   /* CHAPTER 3. Pages */
   printf("***** CHAPTER 3. Pages\n");
@@ -233,13 +245,23 @@ int main(int argc, char** argv) {
   prerr();
   cpdf_toFile(pagespdf1, "testoutputs/03scalepages.pdf", false, false);
   printf("---cpdf_scaleToFit()\n");
-  cpdf_scaleToFit(pagespdf2, r3, 1.5, 1.8, 0.9);
+  cpdf_scaleToFit(pagespdf2, r3, 1.5, 1.8, 0.9, 0);
   prerr();
   cpdf_toFile(pagespdf2, "testoutputs/03scaletofit.pdf", false, false);
   printf("---cpdf_scaleToFitPaper()\n");
-  cpdf_scaleToFitPaper(pagespdf3, r3, cpdf_a4portrait, 0.8);
+  cpdf_scaleToFitPaper(pagespdf3, r3, cpdf_a4portrait, 0.8, 0);
   prerr();
   cpdf_toFile(pagespdf3, "testoutputs/03scaletofitpaper.pdf", false, false);
+  printf("---cpdf_scaleToFitPaper() with rotation\n");
+  int rotatepdf = cpdf_fromFile("cpdflibmanual.pdf", "");
+  cpdf_scaleToFitPaper(rotatepdf, r3, cpdf_a4landscape, 1.0, 90);
+  prerr();
+  cpdf_toFile(rotatepdf, "testoutputs/03scaletofitrotate.pdf", false, false);
+  printf("Page 1 rotation is now %i\n", cpdf_getPageRotation(rotatepdf, 1));
+  printf("---cpdf_scaleToFit() with a bad rotation\n");
+  cpdf_scaleToFit(rotatepdf, r3, 100, 100, 1.0, 45);
+  prerr();
+  cpdf_deletePdf(rotatepdf);
   printf("---cpdf_scaleContents()\n");
   struct cpdf_position p = {
       .cpdf_anchor = cpdf_topLeft, .cpdf_coord1 = 20, .cpdf_coord2 = 20};
@@ -294,6 +316,16 @@ int main(int argc, char** argv) {
   cpdf_hardBox(pagespdf15, r3, "/MediaBox");
   prerr();
   cpdf_toFile(pagespdf15, "testoutputs/03hard_box.pdf", false, false);
+  printf("---cpdf_copyBox()\n");
+  int copyboxpdf = cpdf_fromFile("cpdflibmanual.pdf", "");
+  cpdf_setCropBox(copyboxpdf, r3, 50, 400, 50, 400);
+  cpdf_copyBox(copyboxpdf, r3, "/CropBox", "/TrimBox", false);
+  prerr();
+  double tminx, tmaxx, tminy, tmaxy;
+  cpdf_getTrimBox(copyboxpdf, 1, &tminx, &tmaxx, &tminy, &tmaxy);
+  printf("Trim box is now %f %f %f %f\n", tminx, tmaxx, tminy, tmaxy);
+  cpdf_toFile(copyboxpdf, "testoutputs/03copybox.pdf", false, false);
+  cpdf_deletePdf(copyboxpdf);
   printf("---cpdf_removeCrop()\n");
   cpdf_removeCrop(pagespdf16, r3);
   prerr();
@@ -385,6 +417,16 @@ int main(int argc, char** argv) {
   cpdf_loadFont("A", "testinputs/NotoSans-Black.ttf");
   cpdf_tableOfContents(tocfile, "A", 12.0, "Table of Contents", false, true);
   cpdf_toFile(tocfile, "testoutputs/06toc.pdf", false, false);
+  printf("---cpdf_bookmarksOpenToLevel()\n");
+  cpdf_bookmarksOpenToLevel(tocfile, 1);
+  prerr();
+  int n_opened;
+  struct cpdf_bookmark* opened = cpdf_getBookmarks(tocfile, &n_opened);
+  int n_open = 0;
+  for (int x = 0; x < n_opened; x++)
+    if (opened[x].open) n_open++;
+  printf("%i of %i bookmarks are now open\n", n_open, n_opened);
+  cpdf_free(opened);
   cpdf_deletePdf(tocfile);
   cpdf_deletePdf(marksjson);
 
@@ -946,11 +988,36 @@ int main(int argc, char** argv) {
     printf("Contains %i bytes of data\n", atts[x].length);
   };
   cpdf_free(atts);
+  printf("---cpdf_attachmentsJSON()\n");
+  int attjsonlen;
+  void* attjson = cpdf_attachmentsJSON(attachments, true, &attjsonlen);
+  prerr();
+  printf("Contains %i bytes of data\n", attjsonlen);
+  int attjsonlen_nodata;
+  void* attjson_nodata =
+      cpdf_attachmentsJSON(attachments, false, &attjsonlen_nodata);
+  prerr();
+  printf("Without data: %.*s\n", attjsonlen_nodata, (char*)attjson_nodata);
+  cpdf_free(attjson_nodata);
   printf("---cpdf_removeAttachedFiles()\n");
   cpdf_removeAttachedFiles(attachments);
   prerr();
   cpdf_toFile(attachments, "testoutputs/12removed_attachments.pdf", false,
               false);
+  printf("---cpdf_addAttachmentsJSON()\n");
+  cpdf_addAttachmentsJSON(attachments, attjson, attjsonlen);
+  prerr();
+  cpdf_free(attjson);
+  struct cpdf_attachment* readded = cpdf_getAttachments(attachments, &numatt);
+  printf("There are %i attachments after adding from JSON\n", numatt);
+  for (int x = 0; x < numatt; x++)
+    printf("%s on page %i, %i bytes\n", readded[x].name, readded[x].page,
+           readded[x].length);
+  cpdf_free(readded);
+  cpdf_toFile(attachments, "testoutputs/12attachmentsjson.pdf", false, false);
+  printf("---cpdf_addAttachmentsJSON() with bad JSON\n");
+  cpdf_addAttachmentsJSON(attachments, "[{\"Page\": 0}]", 13);
+  prerr();
   cpdf_deletePdf(attachments);
 
   /* CHAPTER 13. Images */
@@ -1021,6 +1088,57 @@ int main(int argc, char** argv) {
   printf("---cpdf_copyFont() with a missing font\n");
   cpdf_copyFont(fonts, fonts2, "all", 1, "/NoSuchFont");
   prerr();
+  printf("---cpdf_getMissingFonts()\n");
+  int hello = cpdf_fromFile("hello.pdf", "");
+  int n_missing;
+  struct cpdf_missingFont* missing =
+      cpdf_getMissingFonts(hello, "all", &n_missing);
+  prerr();
+  printf("There are %i missing fonts\n", n_missing);
+  for (int x = 0; x < n_missing; x++)
+    printf("Page %i, font %s, type %s, basefont %s, encoding %s\n",
+           missing[x].page, missing[x].name, missing[x].type,
+           missing[x].basefont, missing[x].encoding);
+  cpdf_free(missing);
+  cpdf_deletePdf(hello);
+  printf("---cpdf_embedMissingFonts()\n");
+  cpdf_setToolPath("gs", "/no/such/gs");
+  cpdf_embedMissingFonts("hello.pdf", "testoutputs/14embedded.pdf");
+  printf("(expected error) ");
+  prerr();
+  cpdf_setToolPath("gs", "gs");
+  printf("---cpdf_extractFontFile()\n");
+  int fontfilelen;
+  void* fontfile = cpdf_extractFontFile(fonts, 1, "/F55", &fontfilelen);
+  prerr();
+  printf("Font file has %i bytes\n", fontfilelen);
+  cpdf_free(fontfile);
+  printf("---cpdf_extractFontFile() by base font name\n");
+  fontfile =
+      cpdf_extractFontFile(fonts, 1, "/MBTGWJ+NimbusSanL-Bold", &fontfilelen);
+  prerr();
+  printf("Font file has %i bytes\n", fontfilelen);
+  cpdf_free(fontfile);
+  printf("---cpdf_extractFontFile() with a missing font\n");
+  fontfile = cpdf_extractFontFile(fonts, 1, "/NoSuchFont", &fontfilelen);
+  printf("(expected error) ");
+  prerr();
+  cpdf_free(fontfile);
+  printf("---cpdf_getFontTable()\n");
+  int n_table;
+  struct cpdf_fontTableEntry* table =
+      cpdf_getFontTable(fonts, 1, "/F55", &n_table);
+  prerr();
+  printf("Font table has %i entries\n", n_table);
+  for (int x = 0; x < n_table && x < 3; x++)
+    printf("%i = U+%s (%s - %s) = %s\n", table[x].code, table[x].unicode,
+           table[x].utf8, table[x].unicodename, table[x].glyphname);
+  cpdf_free(table);
+  printf("---cpdf_getFontTable() by base font name\n");
+  table = cpdf_getFontTable(fonts, 1, "/MBTGWJ+NimbusSanL-Bold", &n_table);
+  prerr();
+  printf("Font table has %i entries\n", n_table);
+  cpdf_free(table);
   printf("---cpdf_removeFonts()\n");
   cpdf_removeFonts(fonts);
   prerr();
@@ -1498,6 +1616,21 @@ int main(int argc, char** argv) {
   printf("---cpdf_blackFills()\n");
   cpdf_blackFills(misc5, misc_r);
   prerr();
+  printf("---cpdf_revealText()\n");
+  int reveal = cpdf_fromFile("cpdflibmanual.pdf", "");
+  cpdf_revealText(reveal, misc_r);
+  prerr();
+  cpdf_toFile(reveal, "testoutputs/99revealtext.pdf", false, false);
+  printf("---cpdf_getSpotColours()\n");
+  cpdf_deletePdf(reveal);
+  int spot = cpdf_fromFile("testinputs/spot.pdf", "");
+  int n_spot;
+  char** spots = cpdf_getSpotColours(spot, &n_spot);
+  prerr();
+  printf("There are %i spot colours\n", n_spot);
+  for (int x = 0; x < n_spot; x++) printf("Spot colour %s\n", spots[x]);
+  cpdf_free(spots);
+  cpdf_deletePdf(spot);
   cpdf_toFile(misc5, "testoutputs/99blackfills.pdf", false, false);
   printf("---cpdf_thinLines()\n");
   cpdf_thinLines(misc6, misc_r, 2.0);

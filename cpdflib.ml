@@ -667,6 +667,39 @@ let selectPages pdf range =
   with
     e -> handle_error "selectPages" e; err_int
 
+(* Page numbers of bookmarks at a given level, in order, with no duplicates. *)
+let bookmark_pages level pdf =
+  let refnums = Pdf.page_reference_numbers pdf in
+  let fastrefnums = hashtable_of_dictionary (combine refnums (indx refnums)) in
+    setify_preserving_order
+      (option_map
+        (function
+           l when l.Pdfmarks.level = level ->
+             Some (Pdfpage.pagenumber_of_target ~fastrefnums pdf l.Pdfmarks.target)
+         | _ -> None)
+        (Pdfmarks.read_bookmarks ~preserve_actions:false pdf))
+
+(* Split a document into one new document per bookmark at the given level, as
+   cpdf -split-bookmarks does. Pages before the first such bookmark form a
+   document of their own. *)
+let splitOnBookmarks pdf level =
+  try
+    let pdf = lookup_pdf pdf in
+    let endpage = Pdfpage.endpage pdf in
+    let points =
+      sort compare (lose (fun x -> x <= 0 || x >= endpage) (map pred (bookmark_pages level pdf)))
+    in
+      Array.of_list
+        (map
+           (fun range ->
+              new_pdf
+                (Pdfpage.pdf_of_pages
+                   ~retain_numbering:false ~process_struct_tree:!process_struct_trees pdf range))
+           (splitat points (ilist 1 endpage)))
+  with
+    e -> handle_error "splitOnBookmarks" e; [||]
+
+let _ = Callback.register "splitOnBookmarks" splitOnBookmarks
 let _ = Callback.register "mergeSimple" mergeSimple
 let _ = Callback.register "merge" merge
 let _ = Callback.register "mergeSame" mergeSame
@@ -714,11 +747,24 @@ let scalePages i range sx sy =
   with
     e -> handle_error "scalePages" e; err_unit
 
-let scaleToFit i range w h scale =
-  try
-    let whlist = many (w, h) (pages i) in
-      update_pdf (Cpdfpage.scale_to_fit_pdf ~fast:!fast (Cpdfposition.BottomLeft (0., 0.)) scale whlist () (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
-  with
+(* Scale to fit, first rotating (by 90 or -90) any page whose orientation
+   differs from the target's, if rotate is non-zero. *)
+let scale_to_fit i range whlist scale rotate =
+  if not (mem rotate [0; 90; -90]) then
+    failwith (Printf.sprintf "bad rotation %i: must be 0, 90 or -90" rotate);
+  let pdf = lookup_pdf i in
+  let range = lookup_range i range in
+  let rotated =
+    if rotate = 0 then pdf else
+      Cpdfpage.scale_to_fit_rotate ~fast:!fast whlist rotate pdf range
+  in
+    update_pdf
+      (Cpdfpage.scale_to_fit_pdf
+         ~fast:!fast (Cpdfposition.BottomLeft (0., 0.)) scale whlist () rotated range)
+      pdf
+
+let scaleToFit i range w h scale rotate =
+  try scale_to_fit i range (many (w, h) (pages i)) scale rotate with
     e -> handle_error "scaleToFit" e; err_unit
 
 let points_of_papersize p =
@@ -746,11 +792,10 @@ let papersize_of_int = function
   | 15 -> Pdfpaper.landscape Pdfpaper.uslegal
   | _ -> raise (Failure "unknown papersize")
 
-let scaleToFitPaper i range papersize scale =
+let scaleToFitPaper i range papersize scale rotate =
   try
     let w, h = points_of_papersize (papersize_of_int papersize) in
-    let whlist = many (w, h) (pages i) in
-      update_pdf (Cpdfpage.scale_to_fit_pdf (Cpdfposition.BottomLeft (0., 0.)) scale whlist () (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
+      scale_to_fit i range (many (w, h) (pages i)) scale rotate
   with
     e -> handle_error "scaleToFitPaper" e; err_unit
 
@@ -874,6 +919,15 @@ let hardBox i range box =
   with
     e -> handle_error "hardBox" e; err_unit
 
+let copyBox i range frombox tobox mediabox_if_missing =
+  try
+    update_pdf
+      (Cpdfpage.copy_box frombox tobox mediabox_if_missing (lookup_pdf i) (lookup_range i range))
+      (lookup_pdf i)
+  with
+    e -> handle_error "copyBox" e; err_unit
+
+let _ = Callback.register "copyBox" copyBox
 let _ = Callback.register "scalePages" scalePages
 let _ = Callback.register "scaleToFit" scaleToFit
 let _ = Callback.register "scaleToFitPaper" scaleToFitPaper
@@ -1055,6 +1109,14 @@ let setBookmarksJSON pdf data =
       update_pdf (Cpdfbookmarks.add_bookmarks ~json:true false i (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "setBookmarksJSON" e; err_unit
+
+let bookmarksOpenToLevel pdf level =
+  try
+    update_pdf (Cpdfbookmarks.bookmarks_open_to_level level (lookup_pdf pdf)) (lookup_pdf pdf)
+  with
+    e -> handle_error "bookmarksOpenToLevel" e; err_unit
+
+let _ = Callback.register "bookmarksOpenToLevel" bookmarksOpenToLevel
 
 let fontpack_of_fontname fontname =
   match Pdftext.standard_font_of_name ("/" ^ fontname) with
@@ -1592,6 +1654,229 @@ let copyFont pdf_from pdf_to range page name =
 
 let _ = Callback.register "removeFonts" removeFonts
 let _ = Callback.register "copyFont" copyFont
+
+(* Missing (unembedded) fonts: (page, name, subtype, basefont, encoding) *)
+let missingfonts = ref [||]
+
+let startGetMissingFonts pdf range =
+  try
+    missingfonts :=
+      Array.of_list (rev (Cpdffont.missing_fonts_return (lookup_pdf pdf) (lookup_range pdf range)));
+    Array.length !missingfonts
+  with
+    e -> handle_error "startGetMissingFonts" e; err_int
+
+let getMissingFontPage n =
+  try let x, _, _, _, _ = !missingfonts.(n) in x with
+    e -> handle_error "getMissingFontPage" e; err_int
+
+let getMissingFontName n =
+  try let _, x, _, _, _ = !missingfonts.(n) in x with
+    e -> handle_error "getMissingFontName" e; err_string
+
+let getMissingFontType n =
+  try let _, _, x, _, _ = !missingfonts.(n) in x with
+    e -> handle_error "getMissingFontType" e; err_string
+
+let getMissingFontBaseFont n =
+  try let _, _, _, x, _ = !missingfonts.(n) in x with
+    e -> handle_error "getMissingFontBaseFont" e; err_string
+
+let getMissingFontEncoding n =
+  try let _, _, _, _, x = !missingfonts.(n) in x with
+    e -> handle_error "getMissingFontEncoding" e; err_string
+
+let endGetMissingFonts () =
+  missingfonts := [||]
+
+let _ = Callback.register "startGetMissingFonts" startGetMissingFonts
+let _ = Callback.register "getMissingFontPage" getMissingFontPage
+let _ = Callback.register "getMissingFontName" getMissingFontName
+let _ = Callback.register "getMissingFontType" getMissingFontType
+let _ = Callback.register "getMissingFontBaseFont" getMissingFontBaseFont
+let _ = Callback.register "getMissingFontEncoding" getMissingFontEncoding
+let _ = Callback.register "endGetMissingFonts" endGetMissingFonts
+
+(* Like Cpdffont.embed_missing_fonts, but reporting failure as an error rather
+   than exiting. *)
+let embedMissingFonts infile outfile =
+  try
+    if !path_to_gs = "" then failwith "no path to gs: use cpdf_setToolPath";
+    Cpdfutil.check_injectible infile;
+    Cpdfutil.check_injectible outfile;
+    let gscall =
+      Filename.quote_command
+        !path_to_gs
+        ["-dQUIET"; "-dNOPAUSE"; "-sDEVICE=pdfwrite"; "-sOUTPUTFILE=" ^ outfile; "-dBATCH"; infile]
+    in
+      match Sys.command gscall with
+      | 0 -> ()
+      | n -> failwith (Printf.sprintf "gs failed with exit code %i" n)
+  with
+    e -> handle_error "embedMissingFonts" e; err_unit
+
+(* Find a font on the given page by its resource name, e.g "/F0", or a chain
+   through Form XObjects, e.g "/X1/F0", or failing that by its base font name,
+   e.g "/Times-Italic", searching the page's fonts and then those of its Form
+   XObjects. This mirrors Cpdffont.font_from_name in newer cpdf versions. *)
+let font_of_name pdf fontname pagenumber =
+  let resources = (select pagenumber (Pdfpage.pages_of_pagetree pdf)).Pdfpage.resources in
+  let rec by_resource_name resources = function
+    | [f] -> Pdf.lookup_chain pdf resources ["/Font"; "/" ^ f]
+    | x::xs ->
+        begin match Pdf.lookup_chain pdf resources ["/XObject"; "/" ^ x; "/Resources"] with
+        | Some r -> by_resource_name r xs
+        | None -> None
+        end
+    | [] -> None
+  in
+  let visited = Hashtbl.create 16 in
+  let rec by_base_name resources =
+    let values key =
+      match Pdf.lookup_direct pdf key resources with
+      | Some (Pdf.Dictionary d) -> map snd d
+      | _ -> []
+    in
+      match
+        List.find_opt
+          (fun f -> Pdf.lookup_direct pdf "/BaseFont" f = Some (Pdf.Name fontname))
+          (values "/Font")
+      with
+      | Some f -> Some f
+      | None ->
+          List.fold_left
+            (fun found x ->
+               match found with
+               | Some _ -> found
+               | None ->
+                   let seen = match x with Pdf.Indirect i -> Hashtbl.mem visited i | _ -> false in
+                     if seen then None else begin
+                       (match x with Pdf.Indirect i -> Hashtbl.add visited i () | _ -> ());
+                       match Pdf.lookup_direct pdf "/Resources" x with
+                       | Some r -> by_base_name r
+                       | None -> None
+                     end)
+            None
+            (values "/XObject")
+  in
+  let found =
+    match String.split_on_char '/' fontname with
+    | "" :: chain ->
+        begin match by_resource_name resources chain with
+        | Some f -> Some f
+        | None -> by_base_name resources
+        end
+    | _ -> None
+  in
+    match found with
+    | Some f -> f
+    | None -> failwith (Printf.sprintf "font %s not found on page %i" fontname pagenumber)
+
+let extractFontFile pdf pagenumber fontname =
+  try
+    let pdf = lookup_pdf pdf in
+    let font = font_of_name pdf fontname pagenumber in
+    let fontfile =
+      match Pdftext.read_font pdf font with
+      | Pdftext.CIDKeyedFont (_, {Pdftext.cid_fontdescriptor = {Pdftext.fontfile = Some f}}, _)
+      | Pdftext.SimpleFont {Pdftext.fontdescriptor = Some {Pdftext.fontfile = Some f}} -> f
+      | _ -> failwith "font not embedded, or unsupported font"
+    in
+    let objnum =
+      match fontfile with
+      | Pdftext.FontFile i | Pdftext.FontFile2 i | Pdftext.FontFile3 i -> i
+    in
+      match Pdf.lookup_obj pdf objnum with
+      | Pdf.Stream s as obj ->
+          Pdfcodec.decode_pdfstream pdf obj;
+          begin match s with
+          | {contents = (_, Pdf.Got bytes)} -> Pdfio.raw_of_bytes bytes
+          | _ -> failwith "could not read font file"
+          end
+      | _ -> failwith "font file is not a stream"
+  with
+    e -> handle_error "extractFontFile" e; err_data
+
+let _ = Callback.register "embedMissingFonts" embedMissingFonts
+let _ = Callback.register "extractFontFile" extractFontFile
+
+(* The encoding table of a font, as cpdf -print-font-table: (code, unicode
+   codepoint in hex, UTF8, unicode character name, glyph name) for each code
+   which maps to a glyph. *)
+let fonttable = ref [||]
+
+let font_table pdf fontname pagenumber =
+  let pdftextfont = Pdftext.read_font pdf (font_of_name pdf fontname pagenumber) in
+  let charset =
+    match pdftextfont with
+    | Pdftext.SimpleFont {Pdftext.fontdescriptor = Some {Pdftext.charset = Some cs}} -> Some cs
+    | _ -> None
+  in
+  let extractor = Pdftext.text_extractor_of_font_real pdftextfont in
+  let unicodetable = Hashtbl.create 16000 in
+    iter
+      (fun x ->
+         Hashtbl.add
+           unicodetable
+           (int_of_string ("0x" ^ x.Cpdfunicodedata.code_value))
+           (x.Cpdfunicodedata.code_value,
+            x.Cpdfunicodedata.character_name,
+            x.Cpdfunicodedata.general_category = "Cc"))
+      (Cpdfunicodedata.unicodedata ());
+    option_map
+      (fun code ->
+         let str = (if Pdftext.is_twobyte pdftextfont then "\000" else "") ^ string_of_char (char_of_int code) in
+         let codepoints = Pdftext.codepoints_of_text extractor str in
+         let unicodenumber, unicodename, is_control =
+           match codepoints with
+           | [c] -> (try Hashtbl.find unicodetable c with Not_found -> "", "", false)
+           | _ -> "***multiple", "***multiple", false
+         in
+         let utf8 = if is_control then "<nonprintable>" else Pdftext.utf8_of_codepoints codepoints in
+         let glyphnames = fold_left ( ^ ) "" (Pdftext.glyphnames_of_text extractor str) in
+         let is_in_charset s = match charset with None -> true | Some cs -> mem s cs in
+           if glyphnames <> ".notdef" && is_in_charset glyphnames
+             then Some (code, unicodenumber, utf8, unicodename, glyphnames)
+             else None)
+      (ilist 0 255)
+
+let startGetFontTable pdf pagenumber fontname =
+  try
+    fonttable := Array.of_list (font_table (lookup_pdf pdf) fontname pagenumber);
+    Array.length !fonttable
+  with
+    e -> handle_error "startGetFontTable" e; err_int
+
+let getFontTableCode n =
+  try let x, _, _, _, _ = !fonttable.(n) in x with
+    e -> handle_error "getFontTableCode" e; err_int
+
+let getFontTableUnicode n =
+  try let _, x, _, _, _ = !fonttable.(n) in x with
+    e -> handle_error "getFontTableUnicode" e; err_string
+
+let getFontTableUTF8 n =
+  try let _, _, x, _, _ = !fonttable.(n) in x with
+    e -> handle_error "getFontTableUTF8" e; err_string
+
+let getFontTableUnicodeName n =
+  try let _, _, _, x, _ = !fonttable.(n) in x with
+    e -> handle_error "getFontTableUnicodeName" e; err_string
+
+let getFontTableGlyphName n =
+  try let _, _, _, _, x = !fonttable.(n) in x with
+    e -> handle_error "getFontTableGlyphName" e; err_string
+
+let endGetFontTable () =
+  fonttable := [||]
+
+let _ = Callback.register "startGetFontTable" startGetFontTable
+let _ = Callback.register "getFontTableCode" getFontTableCode
+let _ = Callback.register "getFontTableUnicode" getFontTableUnicode
+let _ = Callback.register "getFontTableUTF8" getFontTableUTF8
+let _ = Callback.register "getFontTableUnicodeName" getFontTableUnicodeName
+let _ = Callback.register "getFontTableGlyphName" getFontTableGlyphName
+let _ = Callback.register "endGetFontTable" endGetFontTable
 
 let getVersion pdf =
   try (lookup_pdf pdf).Pdf.minor with e -> handle_error "getVersion" e; err_int
@@ -2526,6 +2811,74 @@ let getAttachmentRelationship serial =
 let _ = Callback.register "attachFileExtended" attachFileExtended
 let _ = Callback.register "getAttachmentDescription" getAttachmentDescription
 let _ = Callback.register "getAttachmentRelationship" getAttachmentRelationship
+
+(* The JSON format is that of cpdf -list-attached-files -json, with the data
+   included if include_data is true. *)
+let attachmentsJSON pdf include_data =
+  try
+    let json_of_attachment a =
+      let string_or_null = function None -> `Null | Some s -> `String s in
+      `Assoc
+        ([("Page", `Int a.Cpdfattach.pagenumber);
+          ("Name", `String a.Cpdfattach.name);
+          ("Description", string_or_null a.Cpdfattach.description);
+          ("Relationship", string_or_null a.Cpdfattach.relationship)]
+         @
+         if include_data then [("Data", `String (Pdfio.string_of_bytes (a.Cpdfattach.data ())))] else [])
+    in
+    let json = `List (map json_of_attachment (Cpdfattach.list_attached_files (lookup_pdf pdf))) in
+      Pdfio.raw_of_bytes (Pdfio.bytes_of_string (Cpdfyojson.Safe.pretty_to_string json))
+  with
+    e -> handle_error "attachmentsJSON" e; err_data
+
+(* Add attachments from JSON in the format produced by attachmentsJSON (with
+   data), as cpdf -add-attached-files-json does. *)
+let addAttachmentsJSON pdf data =
+  try
+    let attachment_of_json = function
+      | `Assoc l ->
+          let string_or_null k =
+            match List.assoc_opt k l with
+            | None | Some `Null -> None
+            | Some (`String s) -> Some s
+            | _ -> failwith ("addAttachmentsJSON: bad " ^ k)
+          in
+          let page =
+            match List.assoc_opt "Page" l with
+            | None | Some (`Int 0) -> None
+            | Some (`Int n) -> Some n
+            | _ -> failwith "addAttachmentsJSON: bad Page"
+          in
+          let name =
+            match List.assoc_opt "Name" l with
+            | Some (`String s) -> Pdftext.pdfdocstring_of_utf8 s
+            | _ -> failwith "addAttachmentsJSON: missing or bad Name"
+          in
+          let data =
+            match List.assoc_opt "Data" l with
+            | Some (`String s) -> Pdfio.bytes_of_string s
+            | _ -> failwith "addAttachmentsJSON: missing or bad Data"
+          in
+            (page, name, string_or_null "Description", string_or_null "Relationship", data)
+      | _ -> failwith "addAttachmentsJSON: bad attachment"
+    in
+    let attachments =
+      match Cpdfyojson.Safe.from_string (Pdfio.string_of_bytes (Pdfio.bytes_of_raw data)) with
+      | `List l -> map attachment_of_json l
+      | _ -> failwith "addAttachmentsJSON: top-level list expected"
+    in
+      update_pdf
+        (fold_left
+           (fun pdf (page, name, description, relationship, data) ->
+              Cpdfattach.attach_file ~memory:data false page pdf relationship description name)
+           (lookup_pdf pdf)
+           attachments)
+        (lookup_pdf pdf)
+  with
+    e -> handle_error "addAttachmentsJSON" e; err_unit
+
+let _ = Callback.register "attachmentsJSON" attachmentsJSON
+let _ = Callback.register "addAttachmentsJSON" addAttachmentsJSON
 
 (* CHAPTER 13. Images *)
 let imagejson = ref `Null
@@ -3584,6 +3937,46 @@ let removeClipping pdf range =
   with
     e -> handle_error "removeClipping" e; err_unit
 
+let revealText pdf range =
+  try
+    update_pdf (Cpdftweak.reveal_hidden_text (lookup_range pdf range) (lookup_pdf pdf)) (lookup_pdf pdf)
+  with
+    e -> handle_error "revealText" e; err_unit
+
+(* Separation colour names, as cpdf -list-spot-colours, but without
+   duplicates. *)
+let spotcolours = ref [||]
+
+let startGetSpotColours pdf =
+  try
+    let pdf = lookup_pdf pdf in
+    let cols = ref [] in
+      Pdf.objiter
+        (fun _ obj ->
+           match obj with
+           | Pdf.Array (Pdf.Name "/Separation"::x::_) ->
+               begin match Pdf.direct pdf x with
+               | Pdf.Name col -> cols := col :: !cols
+               | _ -> ()
+               end
+           | _ -> ())
+        pdf;
+      spotcolours := Array.of_list (setify_preserving_order (rev !cols));
+      Array.length !spotcolours
+  with
+    e -> handle_error "startGetSpotColours" e; err_int
+
+let getSpotColour n =
+  try !spotcolours.(n) with
+    e -> handle_error "getSpotColour" e; err_string
+
+let endGetSpotColours () =
+  spotcolours := [||]
+
+let _ = Callback.register "revealText" revealText
+let _ = Callback.register "startGetSpotColours" startGetSpotColours
+let _ = Callback.register "getSpotColour" getSpotColour
+let _ = Callback.register "endGetSpotColours" endGetSpotColours
 let _ = Callback.register "draft" draft
 let _ = Callback.register "blackText" blackText
 let _ = Callback.register "blackLines" blackLines

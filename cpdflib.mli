@@ -57,11 +57,12 @@ val mergeSimple : pdf array -> pdf
 val merge : pdf array -> bool -> bool -> pdf
 val mergeSame : pdf array -> bool -> bool -> range array -> pdf
 val selectPages : pdf -> range -> pdf
+val splitOnBookmarks : pdf -> int -> pdf array
 
 (* CHAPTER 3. Pages *)
 val scalePages : pdf -> range -> float -> float -> unit
-val scaleToFit : pdf -> range -> float -> float -> float -> unit
-val scaleToFitPaper : pdf -> range -> int -> float -> unit
+val scaleToFit : pdf -> range -> float -> float -> float -> int -> unit
+val scaleToFitPaper : pdf -> range -> int -> float -> int -> unit
 val scaleContents : pdf -> range -> int -> float -> float -> float -> unit
 val shiftContents : pdf -> range -> float -> float -> unit
 val shiftBoxes : pdf -> range -> float -> float -> unit
@@ -88,6 +89,7 @@ val removeArt : pdf -> range -> unit
 val removeTrim : pdf -> range -> unit
 val removeBleed : pdf -> range -> unit
 val hardBox : pdf -> range -> string -> unit
+val copyBox : pdf -> range -> string -> string -> bool -> unit
 val centerToFit : pdf -> range -> float -> float -> unit
 val centerToFitPaper : pdf -> range -> int -> unit
 val stretch : pdf -> range -> float -> float -> unit
@@ -117,6 +119,7 @@ val setBookmarkText : int -> string -> unit
 val setBookmarkOpenStatus : int -> bool -> unit
 val getBookmarksJSON : pdf -> bool -> Pdfio.rawbytes
 val setBookmarksJSON : pdf -> Pdfio.rawbytes -> unit
+val bookmarksOpenToLevel : pdf -> int -> unit
 val tableOfContents : pdf -> string -> float -> string -> bool -> bool -> unit
 
 (* CHAPTER 7. Presentations *)
@@ -264,6 +267,8 @@ val getAttachmentData : int -> Pdfio.rawbytes
 val attachFileExtended : string -> pdf -> int -> string -> string -> unit
 val getAttachmentDescription : int -> string
 val getAttachmentRelationship : int -> string
+val attachmentsJSON : pdf -> bool -> Pdfio.rawbytes
+val addAttachmentsJSON : pdf -> Pdfio.rawbytes -> unit
 
 (* CHAPTER 13. Images *)
 val startGetImages : int -> bool -> int
@@ -305,6 +310,22 @@ val endGetFontInfo : unit -> unit
 val fontsJSON : pdf -> Pdfio.rawbytes
 val copyFont : pdf -> pdf -> range -> int -> string -> unit
 val removeFonts : int -> unit
+val startGetMissingFonts : pdf -> range -> int
+val getMissingFontPage : int -> int
+val getMissingFontName : int -> string
+val getMissingFontType : int -> string
+val getMissingFontBaseFont : int -> string
+val getMissingFontEncoding : int -> string
+val endGetMissingFonts : unit -> unit
+val embedMissingFonts : string -> string -> unit
+val extractFontFile : pdf -> int -> string -> Pdfio.rawbytes
+val startGetFontTable : pdf -> int -> string -> int
+val getFontTableCode : int -> int
+val getFontTableUnicode : int -> string
+val getFontTableUTF8 : int -> string
+val getFontTableUnicodeName : int -> string
+val getFontTableGlyphName : int -> string
+val endGetFontTable : unit -> unit
 
 (* CHAPTER 15. PDF and JSON *)
 val jsonUTF8 : bool -> unit
@@ -409,6 +430,10 @@ val removeAllText : pdf -> range -> unit
 val blackText : pdf -> range -> unit
 val blackLines : pdf -> range -> unit
 val blackFills : pdf -> range -> unit
+val revealText : pdf -> range -> unit
+val startGetSpotColours : pdf -> int
+val getSpotColour : int -> string
+val endGetSpotColours : unit -> unit
 val thinLines : pdf -> range -> float -> unit
 val copyId : pdf -> int -> unit
 val removeId : pdf -> unit

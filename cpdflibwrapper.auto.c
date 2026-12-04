@@ -318,6 +318,22 @@ struct cpdf_font {
   char *encoding;
 };
 
+struct cpdf_missingFont {
+  int page;
+  char *name;
+  char *type;
+  char *basefont;
+  char *encoding;
+};
+
+struct cpdf_fontTableEntry {
+  int code;
+  char *unicode;
+  char *utf8;
+  char *unicodename;
+  char *glyphname;
+};
+
 /* CHAPTER 0. Preliminaries */
 
 void cpdf_startup(char **argv) {
@@ -781,11 +797,24 @@ int cpdf_mergeSame(int *pdfs, int len, int retain_numbering,
 
 /* __AUTO selectPages int->string->int */
 
+int *cpdf_splitOnBookmarks(int pdf, int level, int *n) {
+  CAMLparam0();
+  CAMLlocal2(fn, result_v);
+  fn = *caml_named_value("splitOnBookmarks");
+  result_v = caml_callback2(fn, Val_int(pdf), Val_int(level));
+  updateLastError();
+  int len = Wosize_val(result_v);
+  int *pdfs = malloc((len > 0 ? len : 1) * sizeof(int));
+  for (int i = 0; i < len; i++) pdfs[i] = Int_val(Field(result_v, i));
+  *n = len;
+  CAMLreturnT(int *, pdfs);
+}
+
 /* CHAPTER 3. Pages */
 
 /* __AUTO scalePages int->string->float->float->unit */
-/* __AUTO scaleToFit int->string->float->float->float->unit */
-/* __AUTO scaleToFitPaper int->string->int->float->unit */
+/* __AUTO scaleToFit int->string->float->float->float->int->unit */
+/* __AUTO scaleToFitPaper int->string->int->float->int->unit */
 
 void cpdf_scaleContents(int pdf, char *range, struct cpdf_position pos,
                         double scale) {
@@ -820,6 +849,7 @@ void cpdf_scaleContents(int pdf, char *range, struct cpdf_position pos,
 /* __AUTO trimMarks int->string->unit */
 /* __AUTO showBoxes int->string->unit */
 /* __AUTO hardBox int->string->string->unit */
+/* __AUTO copyBox int->string->string->string->int->unit */
 /* __AUTO centerToFit int->string->float->float->unit */
 /* __AUTO centerToFitPaper int->string->int->unit */
 /* __AUTO stretch int->string->float->float->unit */
@@ -882,6 +912,7 @@ void cpdf_setBookmarks(int pdf, struct cpdf_bookmark *bs, int n) {
 }
 /* __AUTO getBookmarksJSON int->int->int*->void* */
 /* __AUTO setBookmarksJSON int->void*->int->unit */
+/* __AUTO bookmarksOpenToLevel int->int->unit */
 void cpdf_tableOfContents(int pdf, char *font, double fontsize, char *title,
                           int bookmark, int dotleader) {
   CAMLparam0();
@@ -1425,6 +1456,9 @@ void cpdf_attachFileExtended(char *filename, int pdf, int pagenumber,
   CAMLreturn0;
 }
 
+/* __AUTO attachmentsJSON int->int->int*->void* */
+/* __AUTO addAttachmentsJSON int->void*->int->unit */
+
 /* CHAPTER 13. Images */
 
 /* __AUTOSTATIC startGetImages int->int->int */
@@ -1642,6 +1676,95 @@ struct cpdf_font *cpdf_getFonts(int pdf, int *n) {
 /* __AUTO fontsJSON int->int*->void* */
 /* __AUTO removeFonts int->unit */
 /* __AUTO copyFont int->int->string->int->string->unit */
+
+/* __AUTOSTATIC startGetMissingFonts int->string->int */
+/* __AUTOSTATIC getMissingFontPage int->int */
+/* __AUTOSTATIC getMissingFontName int->string */
+/* __AUTOSTATIC getMissingFontType int->string */
+/* __AUTOSTATIC getMissingFontBaseFont int->string */
+/* __AUTOSTATIC getMissingFontEncoding int->string */
+/* __AUTOSTATIC endGetMissingFonts unit->unit */
+
+struct cpdf_missingFont *cpdf_getMissingFonts(int pdf, char *range, int *n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetMissingFonts(pdf, range);
+  struct cpdf_missingFont *fs = calloc(count > 0 ? count : 1, sizeof(*fs));
+  for (int i = 0; i < count; i++) {
+    fs[i].page = cpdf_getMissingFontPage(i);
+    fs[i].name = copy_string(cpdf_getMissingFontName(i));
+    fs[i].type = copy_string(cpdf_getMissingFontType(i));
+    fs[i].basefont = copy_string(cpdf_getMissingFontBaseFont(i));
+    fs[i].encoding = copy_string(cpdf_getMissingFontEncoding(i));
+  }
+  cpdf_endGetMissingFonts();
+  const struct packfield f[] = {
+      {offsetof(struct cpdf_missingFont, name), -1},
+      {offsetof(struct cpdf_missingFont, type), -1},
+      {offsetof(struct cpdf_missingFont, basefont), -1},
+      {offsetof(struct cpdf_missingFont, encoding), -1}};
+  fs = pack(fs, count, sizeof(*fs), f, 4);
+  if (FAILED_SINCE(prior)) {
+    free(fs);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return fs;
+}
+
+/* __AUTO embedMissingFonts string->string->unit */
+
+void *cpdf_extractFontFile(int pdf, int pagenumber, char *fontname,
+                           int *retlen) {
+  CAMLparam0();
+  CAMLlocal2(fn, bytestream);
+  fn = *caml_named_value("extractFontFile");
+  bytestream = caml_callback3(fn, Val_int(pdf), Val_int(pagenumber),
+                              caml_copy_string(fontname));
+  updateLastError();
+  int size = Caml_ba_array_val(bytestream)->dim[0];
+  char *memory = malloc(size > 0 ? size : 1);
+  if (memory != NULL && size > 0)
+    memcpy(memory, Caml_ba_data_val(bytestream), size);
+  *retlen = size;
+  CAMLreturnT(void *, memory);
+}
+
+/* __AUTOSTATIC startGetFontTable int->int->string->int */
+/* __AUTOSTATIC getFontTableCode int->int */
+/* __AUTOSTATIC getFontTableUnicode int->string */
+/* __AUTOSTATIC getFontTableUTF8 int->string */
+/* __AUTOSTATIC getFontTableUnicodeName int->string */
+/* __AUTOSTATIC getFontTableGlyphName int->string */
+/* __AUTOSTATIC endGetFontTable unit->unit */
+
+struct cpdf_fontTableEntry *cpdf_getFontTable(int pdf, int pagenumber,
+                                              char *fontname, int *n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetFontTable(pdf, pagenumber, fontname);
+  struct cpdf_fontTableEntry *es = calloc(count > 0 ? count : 1, sizeof(*es));
+  for (int i = 0; i < count; i++) {
+    es[i].code = cpdf_getFontTableCode(i);
+    es[i].unicode = copy_string(cpdf_getFontTableUnicode(i));
+    es[i].utf8 = copy_string(cpdf_getFontTableUTF8(i));
+    es[i].unicodename = copy_string(cpdf_getFontTableUnicodeName(i));
+    es[i].glyphname = copy_string(cpdf_getFontTableGlyphName(i));
+  }
+  cpdf_endGetFontTable();
+  const struct packfield f[] = {
+      {offsetof(struct cpdf_fontTableEntry, unicode), -1},
+      {offsetof(struct cpdf_fontTableEntry, utf8), -1},
+      {offsetof(struct cpdf_fontTableEntry, unicodename), -1},
+      {offsetof(struct cpdf_fontTableEntry, glyphname), -1}};
+  es = pack(es, count, sizeof(*es), f, 4);
+  if (FAILED_SINCE(prior)) {
+    free(es);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return es;
+}
 
 /* CHAPTER 15. PDF and JSON */
 
@@ -1978,6 +2101,27 @@ int cpdf_drawPNGMemory(char *name, void *data, int len) {
 /* __AUTO blackText int->string->unit */
 /* __AUTO blackLines int->string->unit */
 /* __AUTO blackFills int->string->unit */
+/* __AUTO revealText int->string->unit */
+
+/* __AUTOSTATIC startGetSpotColours int->int */
+/* __AUTOSTATIC getSpotColour int->string */
+/* __AUTOSTATIC endGetSpotColours unit->unit */
+
+char **cpdf_getSpotColours(int pdf, int *n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetSpotColours(pdf);
+  char **ss = calloc(count > 0 ? count : 1, sizeof(char *));
+  for (int i = 0; i < count; i++) ss[i] = copy_string(cpdf_getSpotColour(i));
+  cpdf_endGetSpotColours();
+  ss = pack_strings(ss, count);
+  if (FAILED_SINCE(prior)) {
+    free(ss);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return ss;
+}
 /* __AUTO thinLines int->string->float->unit */
 /* __AUTO copyId int->int->unit */
 /* __AUTO removeId int->unit */

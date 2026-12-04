@@ -379,6 +379,15 @@ int cpdf_mergeSame(int*, int, int, int, const char**);
  */
 int cpdf_selectPages(int, const char[]);
 
+/*
+ * cpdf_splitOnBookmarks(pdf, level, n) splits a document at the pages of its
+ * bookmarks at the given level (0 = top level), returning an array of new
+ * documents and filling in how many there are. Any pages before the first
+ * such bookmark form a document of their own. Free the array with cpdf_free,
+ * and each document with cpdf_deletePdf.
+ */
+int* cpdf_splitOnBookmarks(int, int, int*);
+
 /* CHAPTER 3. Pages */
 
 /*
@@ -389,11 +398,14 @@ int cpdf_selectPages(int, const char[]);
 void cpdf_scalePages(int, const char[], double, double);
 
 /*
- * cpdf_scaleToFit(pdf, range, width, height, scale) scales the content to fit
- * new page dimensions (width x height) multiplied by scale (typically 1.0).
- * Other boxes (crop etc. are altered as appropriate)
+ * cpdf_scaleToFit(pdf, range, width, height, scale, rotate) scales the content
+ * to fit new page dimensions (width x height) multiplied by scale (typically
+ * 1.0). Other boxes (crop etc. are altered as appropriate). If rotate is 90
+ * or -90, pages whose orientation (portrait or landscape) differs from the
+ * new page dimensions are first rotated by that amount, clockwise, and made
+ * upright. If rotate is 0, no pages are rotated.
  */
-void cpdf_scaleToFit(int, const char[], double, double, double);
+void cpdf_scaleToFit(int, const char[], double, double, double, int);
 
 /* Standard page sizes. */
 enum cpdf_papersize {
@@ -416,10 +428,11 @@ enum cpdf_papersize {
 };
 
 /*
- * cpdf_scaleToFitPaper(pdf, range, papersize, scale) scales the page content
- * to fit the given page size, possibly multiplied by scale (typically 1.0)
+ * cpdf_scaleToFitPaper(pdf, range, papersize, scale, rotate) scales the page
+ * content to fit the given page size, possibly multiplied by scale (typically
+ * 1.0). The rotate argument is as for cpdf_scaleToFit.
  */
-void cpdf_scaleToFitPaper(int, const char[], enum cpdf_papersize, double);
+void cpdf_scaleToFitPaper(int, const char[], enum cpdf_papersize, double, int);
 
 /* Positions on the page. Used for scaling about a point, and adding text. */
 enum cpdf_anchor {
@@ -558,6 +571,14 @@ void cpdf_showBoxes(int, const char[]);
 /* cpdf_hardBox makes a given box a 'hard box' i.e clips it explicitly. */
 void cpdf_hardBox(int, const char[], const char[]);
 
+/*
+ * cpdf_copyBox(pdf, range, from, to, mediabox_if_missing) copies one box to
+ * another on the given pages, e.g. from "/MediaBox" to "/CropBox". If
+ * mediabox_if_missing is true, the media box is used when the 'from' box is
+ * missing from a page.
+ */
+void cpdf_copyBox(int, const char[], const char[], const char[], int);
+
 /* cpdf_centerToFit(pdf, range, width, height) centers the pages in the range
  * on new pages of the given size, without scaling. */
 void cpdf_centerToFit(int, const char[], double, double);
@@ -618,6 +639,13 @@ void* cpdf_getBookmarksJSON(int, int, int*);
 /* cpdf_setBookmarksJSON(pdf, data, datalength) sets the bookmarks from JSON
  * bookmark data. */
 void cpdf_setBookmarksJSON(int, void*, int);
+
+/*
+ * cpdf_bookmarksOpenToLevel(pdf, level) sets the bookmarks to be open down to
+ * the given level (0 = all closed, 1 = top level open etc.), and closed below
+ * it.
+ */
+void cpdf_bookmarksOpenToLevel(int, int);
 
 /* cpdf_tableOfContents(pdf, font, fontsize, title, bookmark, dotleader)
  * typesets a table of contents from existing bookmarks and prepends it to the
@@ -1377,6 +1405,21 @@ struct cpdf_attachment* cpdf_getAttachments(int, int*);
 void cpdf_attachFileExtended(const char[], int, int, const char[],
                              const char[]);
 
+/*
+ * cpdf_attachmentsJSON(pdf, include_data, retlen) returns the attachments of
+ * a PDF as JSON, in the format of cpdf -list-attached-files -json, including
+ * their data if include_data is true. The return length is filled in.
+ */
+void* cpdf_attachmentsJSON(int, int, int*);
+
+/*
+ * cpdf_addAttachmentsJSON(pdf, data, length) adds attachments from JSON in
+ * the format returned by cpdf_attachmentsJSON with include_data true. "Name"
+ * and "Data" are required; "Page" (0 or absent = document-level),
+ * "Description" and "Relationship" are optional.
+ */
+void cpdf_addAttachmentsJSON(int, void*, int);
+
 /* CHAPTER 13. Images. */
 
 /* An image. */
@@ -1489,6 +1532,56 @@ void cpdf_removeFonts(int);
  * stored under its /BaseFont name. It is an error if the font is not found.
  */
 void cpdf_copyFont(int, int, const char[], int, const char[]);
+
+/* A font which is used but not embedded. */
+struct cpdf_missingFont {
+  int page;       /* Page number */
+  char* name;     /* Resource name, e.g "/F0" */
+  char* type;     /* Font type, e.g "/Type1" */
+  char* basefont; /* Base font, e.g "/Helvetica" */
+  char* encoding; /* Encoding, or "Built-in" */
+};
+
+/*
+ * cpdf_getMissingFonts(pdf, range, n) returns the fonts used but not embedded
+ * on the given pages, filling in how many there are. Free the result with
+ * cpdf_free.
+ */
+struct cpdf_missingFont* cpdf_getMissingFonts(int, const char[], int*);
+
+/*
+ * cpdf_embedMissingFonts(infile, outfile) embeds missing fonts by running the
+ * file through Ghostscript, writing the result to outfile. Set the path to gs
+ * with cpdf_setToolPath("gs", ...) if it is not on the PATH.
+ */
+void cpdf_embedMissingFonts(const char[], const char[]);
+
+/*
+ * cpdf_extractFontFile(pdf, pagenumber, fontname, retlen) returns the
+ * embedded font file of the given font on the given page, filling in its
+ * length. The font is given by its resource name (e.g "/F0", or a chain
+ * through Form XObjects, e.g "/X1/F0") or its base font name (e.g
+ * "/Times-Italic"). It is an error if the font is not found or not embedded.
+ */
+void* cpdf_extractFontFile(int, int, const char[], int*);
+
+/* An entry in a font's encoding table. */
+struct cpdf_fontTableEntry {
+  int code;          /* Character code, 0-255 */
+  char* unicode;     /* Unicode codepoint in hex, e.g "0041", "" if unknown */
+  char* utf8;        /* The character as UTF8, or "<nonprintable>" */
+  char* unicodename; /* Unicode character name, e.g "LATIN CAPITAL LETTER A" */
+  char* glyphname;   /* Glyph name, e.g "A" */
+};
+
+/*
+ * cpdf_getFontTable(pdf, pagenumber, fontname, n) returns the encoding table
+ * of the given font (named as for cpdf_extractFontFile) on the given page,
+ * as cpdf -print-font-table does: an entry for each code which maps to a
+ * glyph. It fills in how many entries there are. Free the result with
+ * cpdf_free.
+ */
+struct cpdf_fontTableEntry* cpdf_getFontTable(int, int, const char[], int*);
 
 /* CHAPTER 15. PDF and JSON */
 
@@ -1862,6 +1955,20 @@ void cpdf_blackLines(int, const char[]);
 
 /* cpdf_blackFills(pdf, range) blackens all fills on the given pages. */
 void cpdf_blackFills(int, const char[]);
+
+/*
+ * cpdf_revealText(pdf, range) reveals hidden text on the given pages, such
+ * as the invisible text layer of an OCR'd scan, by removing all text
+ * rendering mode operators, so text is drawn in the default (fill) mode.
+ */
+void cpdf_revealText(int, const char[]);
+
+/*
+ * cpdf_getSpotColours(pdf, n) returns the names of the separation (spot)
+ * colours used in a PDF, without duplicates, filling in how many there are.
+ * Free the result with cpdf_free.
+ */
+char** cpdf_getSpotColours(int, int*);
 
 /*
  * cpdf_thinLines(pdf, range, min_thickness) thickens every line less than
