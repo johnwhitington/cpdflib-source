@@ -18,30 +18,16 @@ val enumeratePDFsKey : int -> int
 val enumeratePDFsInfo : int -> string
 val endEnumeratePDFs : unit -> unit
 val deletePdf : int -> unit
-val deleterange : int -> unit
 val onexit : unit -> unit
-type range = int
-val parsePagespec : pdf -> string -> range
-val stringOfPagespec : pdf -> range -> string
+type range = string
+val parsePagespec : pdf -> range -> int array
+val validatePagespec : range -> bool
 val ptOfCm : float -> float
 val ptOfMm : float -> float
 val ptOfIn : float -> float
 val cmOfPt : float -> float
 val mmOfPt : float -> float
 val inOfPt : float -> float
-val range : int -> int -> range
-val blankrange : unit -> range
-val makerange : int -> range
-val writerange : range -> int -> int -> unit
-val readrange : range -> int -> int
-val lengthrange : range -> int
-val addtorange : range -> int -> range
-val even : range -> range
-val odd : range -> range
-val union : range -> range -> range
-val difference : range -> range -> range
-val removeDuplicates : range -> range
-val isInRange: range -> int -> bool
 val fromFile : string -> string -> pdf
 val fromFileLazy : string -> string -> pdf
 val fromMemory : Pdfio.rawbytes -> string -> int
@@ -53,7 +39,6 @@ val toFileMemoryExt : pdf -> bool -> bool -> bool -> bool -> bool -> Pdfio.rawby
 val pages : pdf -> int
 val pagesFast : string -> string -> int
 val pagesFastMemory : string -> Pdfio.rawbytes -> int
-val all : pdf -> int
 val isEncrypted : pdf -> bool
 val decryptPdf : pdf -> string -> unit
 val decryptPdfOwner : pdf -> string -> unit
@@ -70,7 +55,7 @@ val setToolPath : string -> string -> unit
 (* CHAPTER 2. Merging and Splitting *)
 val mergeSimple : pdf array -> pdf
 val merge : pdf array -> bool -> bool -> pdf
-val mergeSame : pdf array -> bool -> bool -> int array -> pdf
+val mergeSame : pdf array -> bool -> bool -> range array -> pdf
 val selectPages : pdf -> range -> pdf
 
 (* CHAPTER 3. Pages *)
@@ -88,11 +73,11 @@ val hFlip : pdf -> range -> unit
 val vFlip : pdf -> range -> unit
 val crop : pdf -> range -> float -> float -> float -> float -> unit
 val setMediabox : pdf -> range -> float -> float -> float -> float -> unit
-val setCropBox : pdf -> int -> float -> float -> float -> float -> unit
-val setTrimBox : pdf -> int -> float -> float -> float -> float -> unit
-val setBleedBox : pdf -> int -> float -> float -> float -> float -> unit
+val setCropBox : pdf -> range -> float -> float -> float -> float -> unit
+val setTrimBox : pdf -> range -> float -> float -> float -> float -> unit
+val setBleedBox : pdf -> range -> float -> float -> float -> float -> unit
 val pageInfoJSON : pdf -> Pdfio.rawbytes
-val setArtBox : pdf -> int -> float -> float -> float -> float -> unit
+val setArtBox : pdf -> range -> float -> float -> float -> float -> unit
 val getMediaBox : pdf -> int -> float * float * float * float
 val getCropBox : pdf -> int -> float * float * float * float
 val getArtBox : pdf -> int -> float * float * float * float
@@ -142,12 +127,12 @@ val stampOn : pdf -> pdf -> range -> unit
 val stampUnder : pdf -> pdf -> range -> unit
 val stampExtended : pdf -> pdf -> range -> bool -> bool -> float -> float -> int -> string -> unit
 val combinePages : pdf -> pdf -> bool -> bool -> pdf
-val addText : bool -> pdf -> int -> string -> int -> float -> float -> float -> int -> int -> string -> float -> float -> float -> float -> bool -> string -> bool -> float -> Cpdfutil.justification -> bool -> bool -> int -> bool -> string -> float -> unit
+val addText : bool -> pdf -> range -> string -> int -> float -> float -> float -> int -> int -> string -> float -> float -> float -> float -> bool -> string -> bool -> float -> Cpdfutil.justification -> bool -> bool -> int -> bool -> string -> float -> unit
 val addRectangle : pdf -> range -> float -> float -> int -> float -> float -> float -> float -> float -> bool -> float -> float -> string -> bool -> unit
 val textWidth : string -> string -> int
 val removeText : pdf -> range -> unit
-val addContent : string -> bool -> int -> int -> unit
-val stampAsXObject : int -> int -> int -> string
+val addContent : string -> bool -> pdf -> range -> unit
+val stampAsXObject : pdf -> range -> pdf -> string
  
 (* CHAPTER 9. Multipage facilities *)
 val twoUp : pdf -> unit
@@ -248,7 +233,7 @@ val getMetadata : pdf -> Pdfio.rawbytes
 val removeMetadata : pdf -> unit
 val createMetadata : pdf -> unit
 val setMetadataDate : pdf -> string -> unit
-val addPageLabels : pdf -> int -> string -> int -> int -> bool -> unit
+val addPageLabels : pdf -> int -> string -> int -> range -> bool -> unit
 val removePageLabels : pdf -> unit
 val startGetPageLabels : pdf -> int
 val getPageLabelStyle : int -> int
@@ -351,8 +336,7 @@ val fromJPEG : string -> pdf
 val fromPNGMemory : Pdfio.rawbytes -> pdf
 val fromJPEGMemory : Pdfio.rawbytes -> pdf
 val blankDocumentPDFUA : int -> string -> int -> int -> pdf
-val portfolioAddFile : string -> string -> string -> unit
-val portfolio : pdf -> unit
+val portfolio : pdf -> string array -> string array -> string array -> unit
 
 (* CHAPTER 18. Drawing on PDFs *)
 val drawBegin : unit -> unit

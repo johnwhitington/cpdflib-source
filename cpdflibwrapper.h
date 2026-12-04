@@ -55,6 +55,19 @@ char* cpdf_fLastErrorString(void);
 void cpdf_clearError(void);
 
 /*
+ * Memory. Functions which return a buffer (e.g. cpdf_toMemory) or an array
+ * (e.g. cpdf_getBookmarks) allocate it afresh, and the caller must free it
+ * with cpdf_free. An array of structs is returned as a single block, together
+ * with any strings or data its elements point to, so one call to cpdf_free
+ * frees everything. On error, such functions return NULL and set the length
+ * to zero.
+ *
+ * Strings returned directly (char*) belong to the library, and are valid only
+ * until the next cpdf call. Copy them if they are needed for longer.
+ */
+void cpdf_free(void*);
+
+/*
  * cpdf_onExit is a debug function which prints some information about
  * resource usage. This can be used to detect if PDFs or ranges are being
  * deallocated properly. Contrary to its name, it may be run at any time.
@@ -101,16 +114,9 @@ void cpdf_deletePdf(int);
  */
 void cpdf_replacePdf(int, int);
 
-/*
- * To enumerate the list of currently allocated PDFs, call
- * cpdf_startEnumeratePDFs which gives the number, n, of PDFs allocated, then
- * cpdf_enumeratePDFsInfo and cpdf_enumeratePDFsKey with index numbers from
- * 0...(n - 1). Call cpdf_endEnumeratePDFs to clean up.
- */
-int cpdf_startEnumeratePDFs(void);
-int cpdf_enumeratePDFsKey(int);
-char* cpdf_enumeratePDFsInfo(int);
-void cpdf_endEnumeratePDFs(void);
+/* cpdf_enumeratePDFs(n) returns the numbers of the currently allocated PDFs,
+ * filling in how many there are. Free the result with cpdf_free. */
+int* cpdf_enumeratePDFs(int*);
 
 /* Convert a figure in centimetres to points (72 points to 1 inch) */
 double cpdf_ptOfCm(double);
@@ -131,9 +137,9 @@ double cpdf_mmOfPt(double);
 double cpdf_inOfPt(double);
 
 /*
- * A page range is a list of page numbers used to restrict operations to
- * certain pages. A page specification is a textual description of a page
- * range, such as "1-12,18-end". Here is the syntax:
+ * Functions which operate on some of the pages of a document take a page
+ * range: a string such as "1-12,18-end", interpreted with respect to the
+ * document in question. Here is the syntax:
  *
  * o A range must contain no spaces.
  *
@@ -160,84 +166,23 @@ double cpdf_inOfPt(double);
  * o A tilde (~) defines a page number counting from the end of the document
  * rather than the beginning. Page ~1 is the last page, ~2 the penultimate
  * page etc.
+ *
+ * A range which refers to pages which do not exist in the document is an
+ * error.
  */
 
 /*
- * cpdf_parsePagespec(pdf, range) parses a page specification with reference
- * to a given PDF (the PDF is supplied so that page ranges which reference
- * pages which do not exist are rejected).
+ * cpdf_parsePagespec(pdf, range, n) returns the page numbers which a page
+ * range describes for a given PDF, filling in how many there are. Free the
+ * result with cpdf_free.
  */
-int cpdf_parsePagespec(int, const char[]);
+int* cpdf_parsePagespec(int, const char[], int*);
 
 /*
- * cpdf_stringOfPagespec(pdf, range) builds a page specification from a page
- * range. For example, the range containing 1,2,3,6,7,8 in a document of 8
- * pages might yield "1-3,6-end"
+ * cpdf_validatePagespec(range) returns true if the page range is
+ * syntactically valid. It is not checked against any particular document.
  */
-char* cpdf_stringOfPagespec(int, int);
-
-/* cpdf_blankRange() creates a range with no pages in. */
-int cpdf_blankRange(void);
-
-/* cpdf_deleteRange(range) deletes a range. */
-void cpdf_deleteRange(int);
-
-/*
- * cpdf_range(from, to) builds a range from one page to another inclusive. For
- * example, cpdf_range(3,7) gives the range 3,4,5,6,7
- */
-int cpdf_range(int, int);
-
-/* cpdf_all(pdf) is the range containing all the pages in a given document. */
-int cpdf_all(int);
-
-/*
- * cpdf_even(range) makes a range which contains just the even pages of
- * another range.
- */
-int cpdf_even(int);
-
-/*
- * cpdf_odd(range) makes a range which contains just the odd pages of another
- * range.
- */
-int cpdf_odd(int);
-
-/*
- * cpdf_rangeUnion(a, b) makes the union of two ranges giving a range
- * containing the pages in range a and range b.
- */
-int cpdf_rangeUnion(int, int);
-
-/*
- * cpdf_difference(a, b) makes the difference of two ranges, giving a range
- * containing all the pages in a except for those which are also in b.
- */
-int cpdf_difference(int, int);
-
-/* cpdf_removeDuplicates(range) deduplicates a range, making a new one. */
-int cpdf_removeDuplicates(int);
-
-/* cpdf_rangeLength gives the number of pages in a range. */
-int cpdf_rangeLength(int);
-
-/*
- * cpdf_rangeGet(range, n) gets the page number at position n in a range,
- * where n runs from 0 to rangeLength - 1.
- */
-int cpdf_rangeGet(int, int);
-
-/*
- * cpdf_rangeAdd(range, page) adds the page to a range, if it is not already
- * there.
- */
-int cpdf_rangeAdd(int, int);
-
-/*
- * cpdf_isInRange(range, page) returns true if the page is in the range,
- * false otherwise.
- */
-int cpdf_isInRange(int, int);
+int cpdf_validatePagespec(const char[]);
 
 /* cpdf_pages(pdf) returns the number of pages in a PDF. */
 int cpdf_pages(int);
@@ -422,17 +367,17 @@ int cpdf_merge(int*, int, int, int);
 /*
  * cpdf_mergeSame(pdfs, len, retain_numbering, remove_duplicate_fonts,
  * ranges) is the same as cpdf_merge, except that it has an additional
- * argument - an array of page ranges. This is used to select the pages to
- * pick from each PDF. This avoids duplication of information when multiple
- * discrete parts of a source PDF are included.
+ * argument - an array of len page ranges, e.g {"1-3", "all"}. This is used to
+ * select the pages to pick from each PDF. This avoids duplication of
+ * information when multiple discrete parts of a source PDF are included.
  */
-int cpdf_mergeSame(int*, int, int, int, int*);
+int cpdf_mergeSame(int*, int, int, int, const char**);
 
 /*
  * cpdf_selectPages(pdf, range) returns a new document which just those pages
  * in the page range.
  */
-int cpdf_selectPages(int, int);
+int cpdf_selectPages(int, const char[]);
 
 /* CHAPTER 3. Pages */
 
@@ -441,14 +386,14 @@ int cpdf_selectPages(int, int);
  * and content by the given scale, about (0, 0). Other boxes (crop etc. are
  * altered as appropriate)
  */
-void cpdf_scalePages(int, int, double, double);
+void cpdf_scalePages(int, const char[], double, double);
 
 /*
  * cpdf_scaleToFit(pdf, range, width, height, scale) scales the content to fit
  * new page dimensions (width x height) multiplied by scale (typically 1.0).
  * Other boxes (crop etc. are altered as appropriate)
  */
-void cpdf_scaleToFit(int, int, double, double, double);
+void cpdf_scaleToFit(int, const char[], double, double, double);
 
 /* Standard page sizes. */
 enum cpdf_papersize {
@@ -474,7 +419,7 @@ enum cpdf_papersize {
  * cpdf_scaleToFitPaper(pdf, range, papersize, scale) scales the page content
  * to fit the given page size, possibly multiplied by scale (typically 1.0)
  */
-void cpdf_scaleToFitPaper(int, int, enum cpdf_papersize, double);
+void cpdf_scaleToFitPaper(int, const char[], enum cpdf_papersize, double);
 
 /* Positions on the page. Used for scaling about a point, and adding text. */
 enum cpdf_anchor {
@@ -536,94 +481,94 @@ struct cpdf_position {
  * pages in the range about the point given by the cpdf_position, by the
  * scale given.
  */
-void cpdf_scaleContents(int, int, struct cpdf_position, double);
+void cpdf_scaleContents(int, const char[], struct cpdf_position, double);
 
 /*
  * cpdf_shiftContents(pdf, range, dx, dy) shifts the content of the pages in
  * the range.
  */
-void cpdf_shiftContents(int, int, double, double);
+void cpdf_shiftContents(int, const char[], double, double);
 
 /*
  * cpdf_shiftContents(pdf, range, dx, dy) shifts the boxes of the pages in
  * the range.
  */
-void cpdf_shiftBoxes(int, int, double, double);
+void cpdf_shiftBoxes(int, const char[], double, double);
 
 /*
  * cpdf_rotate(pdf, range, rotation) changes the viewing rotation to an
  * absolute value. Appropriate rotations are 0, 90, 180, 270.
  */
-void cpdf_rotate(int, int, int);
+void cpdf_rotate(int, const char[], int);
 
 /*
  * cpdf_rotateBy(pdf, range, rotation) changes the viewing rotation by a
  * given number of degrees. Appropriate values are 90, 180, 270.
  */
-void cpdf_rotateBy(int, int, int);
+void cpdf_rotateBy(int, const char[], int);
 
 /*
  * cpdf_rotateContents(pdf, range, angle) rotates the content about the
  * centre of the page by the given number of degrees, in a clockwise
  * direction.
  */
-void cpdf_rotateContents(int, int, double);
+void cpdf_rotateContents(int, const char[], double);
 
 /*
  * cpdf_upright(pdf, range) changes the viewing rotation of the pages in the
  * range, counter-rotating the dimensions and content such that there is no
  * visual change.
  */
-void cpdf_upright(int, int);
+void cpdf_upright(int, const char[]);
 
 /* cpdf_hFlip(pdf, range) flips horizontally the pages in the range. */
-void cpdf_hFlip(int, int);
+void cpdf_hFlip(int, const char[]);
 
 /* cpdf_vFlip(pdf, range) flips vertically the pages in the range. */
-void cpdf_vFlip(int, int);
+void cpdf_vFlip(int, const char[]);
 
 /*
  * cpdf_crop(pdf, range, x, y, w, h) crops a page, replacing any existing
  * crop box. The dimensions are in points.
  */
-void cpdf_crop(int, int, double, double, double, double);
+void cpdf_crop(int, const char[], double, double, double, double);
 
 /* cpdf_removeCrop(pdf, range) removes any crop box from pages in the range. */
-void cpdf_removeCrop(int, int);
+void cpdf_removeCrop(int, const char[]);
 
 /* cpdf_removeTrim(pdf, range) removes any trim box from pages in the range. */
-void cpdf_removeTrim(int, int);
+void cpdf_removeTrim(int, const char[]);
 
 /* cpdf_removeArt(pdf, range) removes any art box from pages in the range. */
-void cpdf_removeArt(int, int);
+void cpdf_removeArt(int, const char[]);
 
 /* cpdf_removeBleed(pdf, range) removes any bleed box from pages in the range.
  */
-void cpdf_removeBleed(int, int);
+void cpdf_removeBleed(int, const char[]);
 
 /*
  * cpdf_trimMarks(pdf, range) adds trim marks to the given pages, if the
  * trimbox exists.
  */
-void cpdf_trimMarks(int, int);
+void cpdf_trimMarks(int, const char[]);
 
 /* cpdf_showBoxes(pdf, range) shows the boxes on the given pages, for debug. */
-void cpdf_showBoxes(int, int);
+void cpdf_showBoxes(int, const char[]);
 
 /* cpdf_hardBox makes a given box a 'hard box' i.e clips it explicitly. */
-void cpdf_hardBox(int, int, const char[]);
+void cpdf_hardBox(int, const char[], const char[]);
 
 /* cpdf_centerToFit(pdf, range, width, height) centers the pages in the range
  * on new pages of the given size, without scaling. */
-void cpdf_centerToFit(int, int, double, double);
+void cpdf_centerToFit(int, const char[], double, double);
 
 /* cpdf_centerToFitPaper(pdf, range, papersize) centers the pages in the range
  * on new pages of the given paper size, without scaling. */
-void cpdf_centerToFitPaper(int, int, enum cpdf_papersize);
+void cpdf_centerToFitPaper(int, const char[], enum cpdf_papersize);
 
 /* cpdf_stretch(pdf, range, width, height) scales pages in the range to the
  * given size, without preserving aspect ratio. */
-void cpdf_stretch(int, int, double, double);
+void cpdf_stretch(int, const char[], double, double);
 
 /* CHAPTER 4. Encryption */
 
@@ -648,73 +593,21 @@ void cpdf_squeezeInMemory(int);
 
 /* CHAPTER 6. Bookmarks */
 
-/*
- * cpdf_startGetBookmarkInfo(pdf) starts the bookmark retrieval process for a
- * given PDF.
- */
-void cpdf_startGetBookmarkInfo(int);
+/* A bookmark. */
+struct cpdf_bookmark {
+  int level;  /* Level, 0 being the top level */
+  int page;   /* Target page number */
+  char* text; /* Text, in UTF8 */
+  int open;   /* True if open (its children are shown) */
+};
 
-/*
- * cpdf_numberBookmarks gets the number of bookmarks for the PDF given to
- * cpdf_startGetBookmarkInfo.
- */
-int cpdf_numberBookmarks(void);
+/* cpdf_getBookmarks(pdf, n) returns the bookmarks of a PDF, in order, filling
+ * in how many there are. Free the result with cpdf_free. */
+struct cpdf_bookmark* cpdf_getBookmarks(int, int*);
 
-/*
- * cpdf_getBookmarkLevel(serial) get bookmark level for the given bookmark
- * (0...(n - 1)).
- */
-int cpdf_getBookmarkLevel(int);
-
-/*
- * cpdf_getBookmarkPage gets the bookmark target page for the given PDF
- * (which must be the same as the PDF passed to cpdf_startSetBookmarkInfo)
- * and bookmark (0...(n - 1)).
- */
-int cpdf_getBookmarkPage(int, int);
-
-/* cpdf_getBookmarkText returns the text of bookmark (0...(n - 1)). */
-char* cpdf_getBookmarkText(int);
-
-/* cpdf_getBookmarkOpenStatus(pdf) is true if the bookmark is open. */
-int cpdf_getBookmarkOpenStatus(int);
-
-/* cpdf_endGetBookmarkInfo ends the bookmark retrieval process, cleaning up. */
-void cpdf_endGetBookmarkInfo(void);
-
-/*
- * cpdf_startGetBookmarkInfo(n) start the bookmark setting process for n
- * bookmarks.
- */
-void cpdf_startSetBookmarkInfo(int);
-
-/*
- * cpdf_setBookmarkLevel(n, level) set bookmark level for the given bookmark
- * (0...(n - 1)).
- */
-void cpdf_setBookmarkLevel(int, int);
-
-/*
- * cpdf_setBookmarkPage(pdf, bookmark, targetpage) sets the bookmark target
- * page for the given PDF (which must be the same as the PDF to be passed to
- * cpdf_endSetBookmarkInfo) and bookmark (0...(n - 1)).
- */
-void cpdf_setBookmarkPage(int, int, int);
-
-/*
- * cpdf_setBookmarkOpenStatus(n, status) set the open status of a bookmark,
- * true or false.
- */
-void cpdf_setBookmarkOpenStatus(int, int);
-
-/* cpdf_setBookmarkText(n, text) sets the text of bookmark (0...(n - 1)). */
-void cpdf_setBookmarkText(int, const char[]);
-
-/*
- * cpdf_endSetBookmarkInfo(pdf) end the bookmark setting process, writing the
- * bookmarks to the given PDF.
- */
-void cpdf_endSetBookmarkInfo(int);
+/* cpdf_setBookmarks(pdf, bookmarks, n) replaces the bookmarks of a PDF with
+ * the n bookmarks given. */
+void cpdf_setBookmarks(int, const struct cpdf_bookmark*, int);
 
 /* cpdf_getBookmarksJSON(pdf, preserve_actions, length) returns the bookmark
  * data and sets the length. If preserve_actions is true, the original
@@ -742,7 +635,8 @@ void cpdf_tableOfContents(int, const char[], double, const char[], int, int);
  * apply to "Split", "Blinds" and "Box". direction is in degrees (0, 90, 180,
  * 270 or 315) for "Wipe" and "Glitter". effect_duration is the length of the
  * transition itself in seconds. */
-void cpdf_presentation(int, int, const char[], double, int, int, int, double);
+void cpdf_presentation(int, const char[], const char[], double, int, int, int,
+                       double);
 
 /* CHAPTER 8. Logos, Watermarks and Stamps */
 
@@ -751,14 +645,14 @@ void cpdf_presentation(int, int, const char[], double, int, int, int, double);
  * pages in the document which are in the range. The stamp is placed with its
  * origin at the origin of the target document.
  */
-void cpdf_stampOn(int, int, int);
+void cpdf_stampOn(int, int, const char[]);
 
 /*
  * cpdf_stampUnder(stamp_pdf, pdf, range) stamps stamp_pdf under all the
  * pages in the document which are in the range. The stamp is placed with its
  * origin at the origin of the target document.
  */
-void cpdf_stampUnder(int, int, int);
+void cpdf_stampUnder(int, int, const char[]);
 
 /*
  * cpdf_stampExtended(pdf, pdf2, range, isover, scale_stamp_to_fit, pos,
@@ -769,7 +663,7 @@ void cpdf_stampUnder(int, int, int);
  * - relative_to_box: the box pos is relative to: "/MediaBox", "/CropBox",
  *   "/BleedBox", "/TrimBox" or "/ArtBox".
  */
-void cpdf_stampExtended(int, int, int, int, int, struct cpdf_position,
+void cpdf_stampExtended(int, int, const char[], int, int, struct cpdf_position,
                         const char[]);
 
 /*
@@ -861,7 +755,7 @@ enum cpdf_justification {
 void cpdf_addText(int,                  /* If true, don't actually add text but
                                          * collect metrics. */
                   int,                  /* Document */
-                  int,                  /* Page Range */
+                  const char[],         /* Page range */
                   const char[],         /* The text to add */
                   struct cpdf_position, /* Position to add text at */
                   double,               /* Linespacing, 1.0 = normal */
@@ -897,12 +791,13 @@ void cpdf_addText(int,                  /* If true, don't actually add text but
 /* cpdf_addRectangle(pdf, range, w, h, pos, r, g, b, outline, linewidth,
  * opacity, relative_to_box, underneath) adds a rectangle of size w * h at the
  * given position to each page in the range. Boxes are as for cpdf_addText. */
-void cpdf_addRectangle(int, int, double, double, struct cpdf_position, double,
-                       double, double, int, double, double, const char[], int);
+void cpdf_addRectangle(int, const char[], double, double, struct cpdf_position,
+                       double, double, double, int, double, double,
+                       const char[], int);
 
 /* Add text, with most parameters default. NB %filename cannot be used here. */
 void cpdf_addTextSimple(int,                  /* Document */
-                        int,                  /* Page range */
+                        const char[],         /* Page range */
                         const char[],         /* The text to add */
                         struct cpdf_position, /* Position to add text
                                                * at */
@@ -913,7 +808,7 @@ void cpdf_addTextSimple(int,                  /* Document */
  * cpdf_removeText(pdf, range) will remove any text added by libcpdf from the
  * given pages.
  */
-void cpdf_removeText(int, int);
+void cpdf_removeText(int, const char[]);
 
 /*
  * Return the width of a given string in the given standard font in thousandths
@@ -924,12 +819,12 @@ int cpdf_textWidth(const char[], const char[]);
 /* cpdf_addContent(content, before, pdf, range) adds page content before (if
  * true) or after (if false) the existing content to pages in the given range
  * in the given PDF. */
-void cpdf_addContent(const char[], int, int, int);
+void cpdf_addContent(const char[], int, int, const char[]);
 
 /* cpdf_stampAsXObject(pdf, range, stamp_pdf) stamps stamp_pdf onto the pages
  * in the given range in pdf as a shared Form XObject. The name of the
  * newly-created XObject is returned. */
-char* cpdf_stampAsXObject(int, int, int);
+char* cpdf_stampAsXObject(int, const char[], int);
 
 /* CHAPTER 9. Multipage facilities */
 
@@ -937,13 +832,13 @@ char* cpdf_stampAsXObject(int, int, int);
  * cpdf_padBefore(pdf, range) adds a blank page before each page in the given
  * range.
  */
-void cpdf_padBefore(int, int);
+void cpdf_padBefore(int, const char[]);
 
 /*
  * cpdf_padAfter(pdf, range) adds a blank page after each page in the given
  * range.
  */
-void cpdf_padAfter(int, int);
+void cpdf_padAfter(int, const char[]);
 
 /* cpdf_padEvery(pdf, n) adds a blank page after every n pages. */
 void cpdf_padEvery(int, int);
@@ -973,17 +868,17 @@ void cpdf_impose(int, double, double, int, int, int, int, int, double, double,
  * into x * y pieces. If columns is set, the pieces go by columns instead of
  * rows. If rtl is set, the pieces are taken right-to-left. If btt is set, the
  * pieces are taken from bottom to top. */
-void cpdf_chop(int, int, int, int, int, int, int);
+void cpdf_chop(int, const char[], int, int, int, int, int);
 
 /* cpdf_chopH(pdf, range, columns, y) chops each page in the range horizontally
  * at position y. If columns is set, the pieces are arranged in reverse order.
  * */
-void cpdf_chopH(int, int, int, double);
+void cpdf_chopH(int, const char[], int, double);
 
 /* cpdf_chopV(pdf, range, columns, x) chops each page in the range vertically
  * at position x. If columns is set, the pieces are arranged in reverse order.
  * */
-void cpdf_chopV(int, int, int, double);
+void cpdf_chopV(int, const char[], int, double);
 
 /*
  * Impose a document two up. cpdf_twoUp does so by retaining the existing
@@ -1002,11 +897,11 @@ void cpdf_twoUpStack(int);
 
 /* cpdf_annotationsJSON(pdf, range, subtypes, subtypes_no, length) returns the
  * annotations on pages in the range in JSON format, filling in its length. */
-void* cpdf_annotationsJSON(int, int, const char[], const char[], int*);
+void* cpdf_annotationsJSON(int, const char[], const char[], const char[], int*);
 
 /* cpdf_removeAnnotations(pdf, range, subtypes, subtypes_no) removes
  * annotations from pages in the given range. */
-void cpdf_removeAnnotations(int, int, const char[], const char[]);
+void cpdf_removeAnnotations(int, const char[], const char[], const char[]);
 
 /* cpdf_setAnnotationsJSON(pdf, data, length) adds the annotations given in
  * JSON format to the PDF, on top of any existing annotations. */
@@ -1015,19 +910,19 @@ void cpdf_setAnnotationsJSON(int, void*, int);
 /* cpdf_flattenAnnotations(pdf, range, subtypes, subtypes_no) flattens the
  * annotations on pages in the range, burning their appearances into the page
  * content. */
-void cpdf_flattenAnnotations(int, int, const char[], const char[]);
+void cpdf_flattenAnnotations(int, const char[], const char[], const char[]);
 
 /* cpdf_copyAnnotations(from, to, range) copies the annotations on the given
  * pages from one PDF to another. */
-void cpdf_copyAnnotations(int, int, int);
+void cpdf_copyAnnotations(int, int, const char[]);
 
 /* cpdf_addRedactionAnnotation(pdf, range, minx, miny, maxx, maxy,
  * overlay_text, font, fontsize) adds a redaction annotation covering the
  * given rectangle to each page in the range. It can later be applied with
  * cpdf_redactApply. overlay_text, if not "", is shown in the given font and
  * size once applied. */
-void cpdf_addRedactionAnnotation(int, int, double, double, double, double,
-                                 const char[], const char[], double);
+void cpdf_addRedactionAnnotation(int, const char[], double, double, double,
+                                 double, const char[], const char[], double);
 
 /* CHAPTER 11. Document Information and Metadata */
 
@@ -1052,13 +947,10 @@ char* cpdf_id2(int);
 /* cpdf_hasAcroForm returns true if the document has an AcroForm */
 int cpdf_hasAcroForm(int);
 
-/* To return the subformats of a PDF (if any), call
- * cpdf_startGetSubformats(pdf) to return their number. Then pass the numbers
- * 0..n - 1 to cpdf_getSubformat to return the strings. Call
- * cpdf_endGetSubformats() to clean up. */
-int cpdf_startGetSubformats(int);
-char* cpdf_getSubformat(int);
-void cpdf_endGetSubformats(void);
+/* cpdf_getSubformats(pdf, n) returns the subformats of a PDF (if any), such
+ * as "PDF/UA-1", filling in how many there are. Free the result with
+ * cpdf_free. */
+char** cpdf_getSubformats(int, int*);
 
 /* cpdf_getVersion(pdf) returns the minor version number of a document. */
 int cpdf_getVersion(int);
@@ -1221,11 +1113,11 @@ void cpdf_getBleedBox(int, int, double*, double*, double*, double*);
  * These functions set a box given the document, page range, min x, max x,
  * min y, max y in points.
  */
-void cpdf_setMediabox(int, int, double, double, double, double);
-void cpdf_setCropBox(int, int, double, double, double, double);
-void cpdf_setTrimBox(int, int, double, double, double, double);
-void cpdf_setArtBox(int, int, double, double, double, double);
-void cpdf_setBleedBox(int, int, double, double, double, double);
+void cpdf_setMediabox(int, const char[], double, double, double, double);
+void cpdf_setCropBox(int, const char[], double, double, double, double);
+void cpdf_setTrimBox(int, const char[], double, double, double, double);
+void cpdf_setArtBox(int, const char[], double, double, double, double);
+void cpdf_setBleedBox(int, const char[], double, double, double, double);
 
 /* cpdf_pageInfoJSON(pdf, size) returns JSON data for the page
 information, and fills in the return length. */
@@ -1364,7 +1256,8 @@ enum cpdf_pageLabelStyle {
   cpdf_uppercaseRoman,   /* I, II, III... */
   cpdf_lowercaseRoman,   /* i, ii, iii... */
   cpdf_uppercaseLetters, /* A, B, C... */
-  cpdf_lowercaseLetters  /* a, b, c... */
+  cpdf_lowercaseLetters, /* a, b, c... */
+  cpdf_noLabelPrefixOnly /* No number, just the prefix */
 };
 
 /*
@@ -1375,8 +1268,8 @@ enum cpdf_pageLabelStyle {
  * The prefix is prefix text for each label. The range is the page range the
  * labels apply to. Offset can be used to shift the numbering up or down.
  */
-void cpdf_addPageLabels(int, enum cpdf_pageLabelStyle, const char[], int, int,
-                        int);
+void cpdf_addPageLabels(int, enum cpdf_pageLabelStyle, const char[], int,
+                        const char[], int);
 
 /* cpdf_removePageLabels(pdf) removes the page labels from the document. */
 void cpdf_removePageLabels(int);
@@ -1388,30 +1281,26 @@ void cpdf_removePageLabels(int);
 char* cpdf_getPageLabelStringForPage(int, int);
 
 /*
- * Get page label data. Call cpdf_startGetPageLabels to find out how many
- * there are, then use these serial numbers to get the style, prefix, offset
- * and start value (note not a range). Call cpdf_endGetPageLabels to clean up.
+ * A page label definition. It applies from startpage until the start page of
+ * the next definition, or the end of the document.
  *
  * For example, a document might have five pages of introduction with roman
  * numerals, followed by the rest of the pages in decimal arabic, numbered from
  * one:
  *
- * labelstyle = LowercaseRoman
- * labelprefix = ""
- * startpage = 1
- * startvalue = 1
- *
- * labelstyle = DecimalArabic
- * labelprefix = ""
- * startpage = 6
- * startvalue = 1
+ * style = cpdf_lowercaseRoman, prefix = "", startpage = 1, startvalue = 1
+ * style = cpdf_decimalArabic, prefix = "", startpage = 6, startvalue = 1
  */
-int cpdf_startGetPageLabels(int);
-enum cpdf_pageLabelStyle cpdf_getPageLabelStyle(int);
-char* cpdf_getPageLabelPrefix(int);
-int cpdf_getPageLabelOffset(int);
-int cpdf_getPageLabelRange(int);
-void cpdf_endGetPageLabels();
+struct cpdf_pageLabel {
+  enum cpdf_pageLabelStyle style; /* Style of numbering */
+  char* prefix;                   /* Prefix text for each label */
+  int startpage;                  /* First page to which it applies */
+  int startvalue;                 /* Number given to that first page */
+};
+
+/* cpdf_getPageLabels(pdf, n) returns the page label definitions of a PDF,
+ * filling in how many there are. Free the result with cpdf_free. */
+struct cpdf_pageLabel* cpdf_getPageLabels(int, int*);
 
 /* cpdf_compositionJSON(filesize, pdf, size) returns the composition data in
  * JSON format, filling in the return length. */
@@ -1466,36 +1355,20 @@ void cpdf_attachFileToPageFromMemory(void*, int, const char[], int, int);
 /* Remove all page- and document-level attachments from a document. */
 void cpdf_removeAttachedFiles(int);
 
-/*
- * List information about attachments. Call cpdf_startGetAttachments(pdf)
- * first, then cpdf_numberGetAttachments to find out how many there are. Then
- * cpdf_getAttachmentName etc. to return each one 0...(n - 1). Finally, call
- * cpdf_endGetAttachments to clean up.
- */
-void cpdf_startGetAttachments(int);
+/* An attachment. */
+struct cpdf_attachment {
+  char* name;         /* File name */
+  int page;           /* Page number, or 0 if attached to the document */
+  char* description;  /* Description, or "" if none */
+  char* relationship; /* Associated file relationship e.g "Source", or "" */
+  void* data;         /* The file's contents */
+  int length;         /* Length of data in bytes */
+};
 
-/* Get the number of attachments. */
-int cpdf_numberGetAttachments(void);
-
-/* Get the name of the attachment. */
-char* cpdf_getAttachmentName(int);
-
-/* Gets the page number. 0 = document level. */
-int cpdf_getAttachmentPage(int);
-
-/*
- * cpdf_getAttachmentData(serial number, length) returns a pointer to the
- * data, and its length.
- */
-void* cpdf_getAttachmentData(int, int*);
-
-/* cpdf_getAttachmentDescription(serial number) returns the description of the
- * attachment, or "" if none. */
-char* cpdf_getAttachmentDescription(int);
-
-/* cpdf_getAttachmentRelationship(serial number) returns the associated file
- * relationship (e.g "Source") of the attachment, or "" if none. */
-char* cpdf_getAttachmentRelationship(int);
+/* cpdf_getAttachments(pdf, n) returns the page- and document-level
+ * attachments of a PDF, including their data, filling in how many there are.
+ * Free the result with cpdf_free. */
+struct cpdf_attachment* cpdf_getAttachments(int, int*);
 
 /* cpdf_attachFileExtended(filename, pdf, pagenumber, relationship,
  * description) attaches a file, with an optional associated file relationship
@@ -1504,45 +1377,42 @@ char* cpdf_getAttachmentRelationship(int);
 void cpdf_attachFileExtended(const char[], int, int, const char[],
                              const char[]);
 
-/* Clean up after getting attachments. */
-void cpdf_endGetAttachments(void);
-
 /* CHAPTER 13. Images. */
 
-/* Get list of images. Call cpdf_startGetImages(pdf, inline), which returns the
- * total number of images, including inline images if inline is true. Then
- * serial numbers 0..<total number> - 1 are used to retreive data. Finally,
- * call cpdf_endGetImages to clean up. */
-int cpdf_startGetImages(int, int);
-int cpdf_getImageObjNum(int);
-char* cpdf_getImagePages(int);
-char* cpdf_getImageName(int);
-int cpdf_getImageWidth(int);
-int cpdf_getImageHeight(int);
-int cpdf_getImageSize(int);
-int cpdf_getImageBPC(int);
-char* cpdf_getImageColSpace(int);
-char* cpdf_getImageFilter(int);
-void cpdf_endGetImages(void);
+/* An image. */
+struct cpdf_image {
+  int objnum;     /* Object number, or 0 for an inline image */
+  char* pages;    /* Pages on which it is used, as a page range */
+  char* name;     /* Name */
+  int width;      /* Width in pixels */
+  int height;     /* Height in pixels */
+  int size;       /* Size of the image data in bytes */
+  int bpc;        /* Bits per component */
+  char* colspace; /* Colour space */
+  char* filter;   /* Compression filter */
+};
 
-/*
- * Get image data, including resolution at all points of use. Call
- * cpdf_startGetImageResolution(pdf, min_required_resolution, inline) will begin
- * the process of obtaining data on all image uses below
- * min_required_resolution, returning the total number. So, to return all image
- * uses, specify a very high min_required_resolution. Then, call the other
- * functions giving a serial number 0..<total number> - 1, to retrieve the data.
- * Finally, call cpdf_endGetImageResolution to clean up.
- */
-int cpdf_startGetImageResolution(int, double, int);
-int cpdf_getImageResolutionPageNumber(int);
-char* cpdf_getImageResolutionImageName(int);
-int cpdf_getImageResolutionXPixels(int);
-int cpdf_getImageResolutionYPixels(int);
-double cpdf_getImageResolutionXRes(int);
-double cpdf_getImageResolutionYRes(int);
-int cpdf_getImageResolutionObjNum(int);
-void cpdf_endGetImageResolution(void);
+/* cpdf_getImages(pdf, inline, n) returns the images in a PDF, including
+ * inline images if inline is true, filling in how many there are. Free the
+ * result with cpdf_free. */
+struct cpdf_image* cpdf_getImages(int, int, int*);
+
+/* A use of an image on a page, and its resolution there. */
+struct cpdf_imageResolution {
+  int page;    /* Page number */
+  char* name;  /* Image name */
+  int xpixels; /* Width in pixels */
+  int ypixels; /* Height in pixels */
+  double xres; /* Horizontal resolution in dpi */
+  double yres; /* Vertical resolution in dpi */
+  int objnum;  /* Object number, or 0 for an inline image */
+};
+
+/* cpdf_getImageResolution(pdf, min_required_resolution, inline, n) returns
+ * every use of an image whose resolution is below min_required_resolution
+ * (so a very high value returns all uses), including inline images if inline
+ * is true, filling in how many there are. Free the result with cpdf_free. */
+struct cpdf_imageResolution* cpdf_getImageResolution(int, double, int, int*);
 
 /* cpdf_imageResolutionJSON(pdf, length, min_required_resolution, inline) gets
  * image resolution data in JSON format, including inline images if inline is
@@ -1558,7 +1428,7 @@ void* cpdf_imagesJSON(int, int, int*);
  * -extract-images -o, e.g "out/image%%%" to number them. If merge_masks is
  * true, soft masks are combined with their images. If inline is true, inline
  * images are extracted too. */
-void cpdf_extractImages(int, int, const char[], int, int);
+void cpdf_extractImages(int, const char[], const char[], int, int);
 
 /* cpdf_extractSingleImage(pdf, objnum, filename, merge_masks) extracts the
  * image with the given object number (as returned by cpdf_imagesJSON) to the
@@ -1576,36 +1446,33 @@ void cpdf_extractSingleImage(int, int, const char[], int);
  * jpeg_to_jpeg_dpi (0 = none) rescale JPEGs. force processes images even if
  * the result is larger. Needs ImageMagick for most operations, and jbig2enc
  * for JBIG2; see cpdf_setToolPath. */
-void cpdf_processImages(int, int, double, double, double, const char[], double,
-                        double, double, double, int);
+void cpdf_processImages(int, const char[], double, double, double, const char[],
+                        double, double, double, double, int);
 
 /* cpdf_rasterize(pdf, range, device, resolution) replaces pages in the range
  * with images of themselves, using Ghostscript. device is a Ghostscript
  * device, e.g "png16m", "png16malpha", "pnggray", "pngmono", "jpeg",
  * "jpeggray". Resolution is in dpi. */
-void cpdf_rasterize(int, int, const char[], double);
+void cpdf_rasterize(int, const char[], const char[], double);
 
 /* cpdf_outputImages(pdf, range, output_spec, device, resolution) renders pages
  * in the range to image files using Ghostscript. output_spec is as for cpdf's
  * -output-image -o, e.g "out/page%%%.png". */
-void cpdf_outputImages(int, int, const char[], const char[], double);
+void cpdf_outputImages(int, const char[], const char[], const char[], double);
 
 /* CHAPTER 14. Fonts. */
 
-/*
- * Retrieving font information. First, call cpdf_startGetFontInfo(pdf). Now
- * call cpdf_numberFonts to return the number of fonts. For each font, call
- * one or more of cpdf_getFontPage, cpdf_getFontName, cpdf_getFontType, and
- * cpdf_getFontEncoding giving a serial number 0..<number of fonts> - 1 to
- * return information. Finally, call cpdf_endGetFontInfo to clean up.
- */
-void cpdf_startGetFontInfo(int);
-int cpdf_numberFonts(void);
-int cpdf_getFontPage(int);
-char* cpdf_getFontName(int);
-char* cpdf_getFontType(int);
-char* cpdf_getFontEncoding(int);
-void cpdf_endGetFontInfo(void);
+/* A use of a font on a page. */
+struct cpdf_font {
+  int page;       /* Page number */
+  char* name;     /* Font name */
+  char* type;     /* Font type, e.g "/TrueType" */
+  char* encoding; /* Encoding */
+};
+
+/* cpdf_getFonts(pdf, n) returns the fonts used on each page of a PDF,
+ * filling in how many there are. Free the result with cpdf_free. */
+struct cpdf_font* cpdf_getFonts(int, int*);
 
 /* cpdf_fontsJSON(pdf, size) returns JSON data for the font list, and fills
  * in the return length. */
@@ -1615,11 +1482,13 @@ void* cpdf_fontsJSON(int, int*);
 void cpdf_removeFonts(int);
 
 /*
- * cpdf_copyFont(from, to, range, pagenumber, fontname) copies the given font
- * from the given page in the 'from' PDF to every page in the 'to' PDF. The
- * new font is stored under its font name.
+ * cpdf_copyFont(from, to, range, pagenumber, fontname) copies the font with
+ * the given resource name (e.g "/F0", as reported by cpdf_getFonts) from the
+ * given page of the 'from' PDF to the pages in the range of the 'to' PDF. The
+ * name may be a chain through Form XObjects, e.g "/X1/F0". The new font is
+ * stored under its /BaseFont name. It is an error if the font is not found.
  */
-void cpdf_copyFont(int, int, int, int, const char[]);
+void cpdf_copyFont(int, int, const char[], int, const char[]);
 
 /* CHAPTER 15. PDF and JSON */
 
@@ -1645,19 +1514,13 @@ int cpdf_fromJSONMemory(void*, int);
 
 /* cpdf_pageContentJSON(pdf, range, length) returns the content of pages in
  * the range, interpreted, as JSON, and fills in its length. */
-void* cpdf_pageContentJSON(int, int, int*);
+void* cpdf_pageContentJSON(int, const char[], int*);
 
 /* CHAPTER 16. Optional Content Groups */
 
-/* Begin retrieving optional content group names. The serial number 0..<n - 1>
- * is returned. */
-int cpdf_startGetOCGList(int pdf);
-
-/* Retrieve an OCG name, given its serial number 0..<n - 1>. */
-char* cpdf_OCGListEntry(int i);
-
-/* End retrieval of optional content group names. */
-void cpdf_endGetOCGList(void);
+/* cpdf_getOCGList(pdf, n) returns the names of the optional content groups
+ * in a PDF, filling in how many there are. Free the result with cpdf_free. */
+char** cpdf_getOCGList(int, int*);
 
 /* cpdf_OCGRename(pdf, from, to) will rename an optional content group. */
 void cpdf_OCGRename(int, const char[], const char[]);
@@ -1741,14 +1604,11 @@ enum cpdf_pdfuaSubformat {
 int cpdf_blankDocumentPDFUA(enum cpdf_pdfuaSubformat, const char[],
                             enum cpdf_papersize, int);
 
-/* cpdf_portfolioAddFile(filename, relationship, description) adds a file to
- * the list of files for the next cpdf_portfolio. relationship and description
- * may be "". */
-void cpdf_portfolioAddFile(const char[], const char[], const char[]);
-
-/* cpdf_portfolio(pdf) makes the PDF into a PDF portfolio containing the files
- * added with cpdf_portfolioAddFile, then clears that list. */
-void cpdf_portfolio(int);
+/* cpdf_portfolio(pdf, filenames, relationships, descriptions, n) makes the
+ * PDF into a PDF portfolio containing the n files given. relationships and
+ * descriptions are arrays of n strings, any of which may be "", or may
+ * themselves be NULL if none are required. */
+void cpdf_portfolio(int, const char**, const char**, const char**, int);
 
 /* CHAPTER 18. Drawing on PDFs */
 
@@ -1758,12 +1618,12 @@ void cpdf_drawBegin(void);
 
 /* cpdf_drawEnd(pdf, range) commits the drawing to the given PDF on pages in
  * the given range. */
-void cpdf_drawEnd(int, int);
+void cpdf_drawEnd(int, const char[]);
 
 /* cpdf_drawEndExtended(pdf, range, underneath, bates, filename) is the same as
  * cpdf_drawEnd, but provides the special parameters which may be required when
  * using cpdf_drawSText. */
-void cpdf_drawEndExtended(int, int, int, int, char*);
+void cpdf_drawEndExtended(int, const char[], int, int, char*);
 
 /* cpdf_drawRect(x, y, w, h) adds a rectangle to the current path. */
 void cpdf_drawRect(double, double, double, double);
@@ -1986,28 +1846,28 @@ void cpdf_drawNewPage(void);
  * cpdf_draft(pdf, range, boxes) removes images on the given pages, replacing
  * them with crossed boxes if 'boxes' is true.
  */
-void cpdf_draft(int, int, int);
+void cpdf_draft(int, const char[], int);
 
 /*
  * cpdf_removeAllText(pdf, range) removes all text from the given pages in a
  * given document.
  */
-void cpdf_removeAllText(int, int);
+void cpdf_removeAllText(int, const char[]);
 
 /* cpdf_blackText(pdf, range) blackens all text on the given pages. */
-void cpdf_blackText(int, int);
+void cpdf_blackText(int, const char[]);
 
 /* cpdf_blackLines(pdf, range) blackens all lines on the given pages. */
-void cpdf_blackLines(int, int);
+void cpdf_blackLines(int, const char[]);
 
 /* cpdf_blackFills(pdf, range) blackens all fills on the given pages. */
-void cpdf_blackFills(int, int);
+void cpdf_blackFills(int, const char[]);
 
 /*
  * cpdf_thinLines(pdf, range, min_thickness) thickens every line less than
  * min_thickness to min_thickness. Thickness given in points.
  */
-void cpdf_thinLines(int, int, double);
+void cpdf_thinLines(int, const char[], double);
 
 /* cpdf_copyId(from, to) copies the /ID from one document to another. */
 void cpdf_copyId(int, int);
@@ -2049,7 +1909,7 @@ void* cpdf_getDictEntries(int, const char[], int*);
  * cpdf_removeClipping(pdf, range) removes all clipping from pages in the
  * given range.
  */
-void cpdf_removeClipping(int, int);
+void cpdf_removeClipping(int, const char[]);
 
 /* The following functions remove various parts of a document:
  * cpdf_removeJavaScript(pdf) removes all JavaScript.
@@ -2084,7 +1944,7 @@ void cpdf_sanitize(int);
 
 /* cpdf_removeMarkedContent(pdf, range) removes marked content from pages in
  * the range. */
-void cpdf_removeMarkedContent(int, int);
+void cpdf_removeMarkedContent(int, const char[]);
 
 /* Object specifications for the following functions are as for cpdf's -obj:
  * an object number e.g "4", a chain of keys from the trailer e.g
@@ -2185,21 +2045,21 @@ void cpdf_redactSetApplyAppearance(int);
 void cpdf_redactSetSanitize(int);
 
 /* cpdf_redactPages(pdf, range) redacts the whole of each page in the range. */
-void cpdf_redactPages(int, int);
+void cpdf_redactPages(int, const char[]);
 
 /* cpdf_redactShape(pdf, range, rectangles) redacts the given rectangles on
  * each page in the range. Rectangles are as for cpdf's -redact-shape e.g "100
  * 100 200 300" (x y w h) or several separated by semicolons. */
-void cpdf_redactShape(int, int, const char[]);
+void cpdf_redactShape(int, const char[], const char[]);
 
 /* cpdf_redactApply(pdf, range) applies the redaction annotations on pages in
  * the range. */
-void cpdf_redactApply(int, int);
+void cpdf_redactApply(int, const char[]);
 
 /* cpdf_redactApplyType(pdf, range, subtype) applies annotations of another
  * subtype, e.g "Square" or "Highlight", as redactions. */
-void cpdf_redactApplyType(int, int, const char[]);
+void cpdf_redactApplyType(int, const char[], const char[]);
 
 /* cpdf_showBoundingBoxes(pdf, range) draws the bounding boxes of page content
  * on pages in the range, which can help in choosing redaction shapes. */
-void cpdf_showBoundingBoxes(int, int);
+void cpdf_showBoundingBoxes(int, const char[]);

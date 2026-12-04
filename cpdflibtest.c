@@ -66,17 +66,12 @@ int main(int argc, char** argv) {
   prerr();
   cpdf_replacePdf(f2, frommem);
   prerr();
-  printf("---cpdf: enumerate PDFs\n");
-  int numpdfs = cpdf_startEnumeratePDFs();
+  printf("---cpdf_enumeratePDFs()\n");
+  int numpdfs;
+  int* pdfkeys = cpdf_enumeratePDFs(&numpdfs);
   prerr();
-  for (int x = 0; x < numpdfs; x++) {
-    int key = cpdf_enumeratePDFsKey(x);
-    prerr();
-    char* info = cpdf_enumeratePDFsInfo(x);
-    prerr();
-  }
-  cpdf_endEnumeratePDFs();
-  prerr();
+  printf("There are %i PDFs\n", numpdfs);
+  cpdf_free(pdfkeys);
   printf("---cpdf_ptOfIn()\n");
   printf("One inch is %f points\n", cpdf_ptOfIn(1.0));
   prerr();
@@ -95,47 +90,17 @@ int main(int argc, char** argv) {
   printf("---cpdf_mmOfPt()\n");
   printf("One point is %f millimetres\n", cpdf_mmOfPt(1.0));
   prerr();
-  printf("---cpdf_range()\n");
-  int range = cpdf_range(1, 5);
-  prerr();
-  printf("---cpdf_all()\n");
-  int range_all = cpdf_all(f2);
-  prerr();
-  printf("---cpdf_even()\n");
-  int range_even = cpdf_even(range_all);
-  prerr();
-  printf("---cpdf_odd()\n");
-  int range_odd = cpdf_odd(range_all);
-  prerr();
-  printf("---cpdf_rangeUnion()\n");
-  int range_union = cpdf_rangeUnion(range, range_all);
-  prerr();
-  printf("---cpdf_difference()\n");
-  int range_difference = cpdf_difference(range, range_all);
-  prerr();
-  printf("---cpdf_removeDuplicates()\n");
-  int range_remove_dups = cpdf_removeDuplicates(range_all);
-  prerr();
-  printf("---cpdf_rangeLength()\n");
-  int range_length = cpdf_rangeLength(range_all);
-  prerr();
-  printf("---cpdf_rangeGet()\n");
-  int range_get = cpdf_rangeGet(range_all, 0);
-  prerr();
-  printf("---cpdf_rangeAdd()\n");
-  int range_add = cpdf_rangeAdd(range_all, 20);
-  prerr();
-  printf("---cpdf_isInRange()\n");
-  int range_is_in_range = cpdf_isInRange(range_all, 5);
-  prerr();
   printf("---cpdf_parsePagespec()\n");
-  int rfrompagespec = cpdf_parsePagespec(f2, "1-3,end");
+  int npages;
+  int* pages = cpdf_parsePagespec(f2, "1-3,end", &npages);
   prerr();
-  printf("---cpdf_stringOfPagespec()\n");
-  printf("String of pagespec is %s\n", cpdf_stringOfPagespec(f2, range));
-  prerr();
-  printf("---cpdf_blankRange()\n");
-  int br = cpdf_blankRange();
+  printf("1-3,end is");
+  for (int x = 0; x < npages; x++) printf(" %i", pages[x]);
+  printf("\n");
+  cpdf_free(pages);
+  printf("---cpdf_validatePagespec()\n");
+  printf("Validating 1-3,end: %i\n", cpdf_validatePagespec("1-3,end"));
+  printf("Validating 1-3,,: %i\n", cpdf_validatePagespec("1-3,,"));
   prerr();
   printf("---cpdf_pages()\n");
   printf("Pages = %i\n", cpdf_pages(f2));
@@ -173,18 +138,15 @@ int main(int argc, char** argv) {
   printf("---cpdf_hasAcroForm()\n");
   printf("hasAcroForm:%i\n", cpdf_hasAcroForm(f3));
   prerr();
-  printf("---cpdf_startGetSubformats()\n");
-  int numsubs = cpdf_startGetSubformats(f3);
+  printf("---cpdf_getSubformats()\n");
+  int numsubs;
+  char** subs = cpdf_getSubformats(f3, &numsubs);
   printf("n subformats: %i\n", numsubs);
-  printf("---cpdf_getSubformat()\n");
   prerr();
   for (int x = 0; x < numsubs; x++) {
-    printf("Subformat: %s\n", cpdf_getSubformat(x));
+    printf("Subformat: %s\n", subs[x]);
   };
-  prerr();
-  printf("---cpdf_endGetSubformats()\n");
-  cpdf_endGetSubformats();
-  prerr();
+  cpdf_free(subs);
   printf("---cpdf_toFileEncrypted()\n");
   int permissions = {cpdf_noEdit};
   int encmethod = cpdf_pdf40bit;
@@ -215,19 +177,6 @@ int main(int argc, char** argv) {
   cpdf_deletePdf(frommemlazy);
   cpdf_deletePdf(pdfenc);
   cpdf_deletePdf(pdfenc3);
-  cpdf_deleteRange(range);
-  cpdf_deleteRange(range_all);
-  cpdf_deleteRange(range_even);
-  cpdf_deleteRange(range_odd);
-  cpdf_deleteRange(range_union);
-  cpdf_deleteRange(range_difference);
-  cpdf_deleteRange(range_remove_dups);
-  cpdf_deleteRange(range_length);
-  cpdf_deleteRange(range_get);
-  cpdf_deleteRange(range_add);
-  cpdf_deleteRange(range_is_in_range);
-  cpdf_deleteRange(rfrompagespec);
-  cpdf_deleteRange(br);
 
   /* CHAPTER 2. Merging and Splitting */
   printf("***** CHAPTER 2. Merging and Splitting\n");
@@ -241,16 +190,13 @@ int main(int argc, char** argv) {
   int merged2 = cpdf_merge(pdfs, 3, false, false);
   prerr();
   cpdf_toFile(merged2, "testoutputs/02merged2.pdf", false, false);
-  int a = cpdf_all(mergepdf);
-  int b = cpdf_all(mergepdf);
-  int c = cpdf_all(mergepdf);
-  int ranges[] = {a, b, c};
+  const char* ranges[] = {"all", "all", "all"};
   printf("---cpdf_mergeSame()\n");
   int merged3 = cpdf_mergeSame(pdfs, 3, false, false, ranges);
   prerr();
   cpdf_toFile(merged3, "testoutputs/02merged3.pdf", false, false);
   printf("---cpdf_selectPages()\n");
-  int range_select = cpdf_range(1, 3);
+  const char* range_select = "1-3";
   int selected = cpdf_selectPages(mergepdf, range_select);
   prerr();
   cpdf_toFile(selected, "testoutputs/02selected.pdf", false, false);
@@ -259,10 +205,6 @@ int main(int argc, char** argv) {
   cpdf_deletePdf(merged2);
   cpdf_deletePdf(merged3);
   cpdf_deletePdf(selected);
-  cpdf_deleteRange(a);
-  cpdf_deleteRange(b);
-  cpdf_deleteRange(c);
-  cpdf_deleteRange(range_select);
 
   /* CHAPTER 3. Pages */
   printf("***** CHAPTER 3. Pages\n");
@@ -285,7 +227,7 @@ int main(int argc, char** argv) {
   int pagespdf17 = cpdf_fromFile("cpdflibmanual.pdf", "");
   int pagespdf18 = cpdf_fromFile("cpdflibmanual.pdf", "");
   int pagespdf19 = cpdf_fromFile("cpdflibmanual.pdf", "");
-  int r3 = cpdf_all(pagespdf1);
+  const char* r3 = "all";
   printf("---cpdf_scalePages()\n");
   cpdf_scalePages(pagespdf1, r3, 1.5, 1.8);
   prerr();
@@ -387,7 +329,6 @@ int main(int argc, char** argv) {
   cpdf_deletePdf(pagespdf17);
   cpdf_deletePdf(pagespdf18);
   cpdf_deletePdf(pagespdf19);
-  cpdf_deleteRange(r3);
 
   /* CHAPTER 4. Encryption */
   /* Encryption covered under Chapter 1 in cpdflib. */
@@ -412,33 +353,21 @@ int main(int argc, char** argv) {
   /* CHAPTER 6. Bookmarks */
   printf("***** CHAPTER 6. Bookmarks\n");
   int markspdf = cpdf_fromFile("cpdflibmanual.pdf", "");
-  printf("---cpdf: get bookmarks\n");
-  cpdf_startGetBookmarkInfo(markspdf);
-  int n_marks = cpdf_numberBookmarks();
+  printf("---cpdf_getBookmarks()\n");
+  int n_marks;
+  struct cpdf_bookmark* marks = cpdf_getBookmarks(markspdf, &n_marks);
   prerr();
   printf("There are %i bookmarks\n", n_marks);
   for (int x = 0; x < 1; x++) {
-    int level = cpdf_getBookmarkLevel(x);
-    int page = cpdf_getBookmarkPage(markspdf, x);
-    char* text = cpdf_getBookmarkText(x);
-    int open = cpdf_getBookmarkOpenStatus(x);
     printf(
         "Bookmark at level %i points to page %i and has text \"%s\" and open "
         "%i\n",
-        level, page, text, open);
+        marks[x].level, marks[x].page, marks[x].text, marks[x].open);
   }
-  prerr();
-  cpdf_endGetBookmarkInfo();
-  prerr();
-  printf("---cpdf: set bookmarks\n");
-  cpdf_startSetBookmarkInfo(1);
-  prerr();
-  cpdf_setBookmarkLevel(0, 0);
-  cpdf_setBookmarkPage(markspdf, 0, 20);
-  cpdf_setBookmarkOpenStatus(0, true);
-  cpdf_setBookmarkText(0, "New bookmark!");
-  prerr();
-  cpdf_endSetBookmarkInfo(markspdf);
+  cpdf_free(marks);
+  printf("---cpdf_setBookmarks()\n");
+  struct cpdf_bookmark newmarks[] = {{0, 20, "New bookmark!", true}};
+  cpdf_setBookmarks(markspdf, newmarks, 1);
   prerr();
   cpdf_toFile(markspdf, "testoutputs/06newmarks.pdf", false, false);
   prerr();
@@ -467,7 +396,7 @@ int main(int argc, char** argv) {
   struct cpdf_position textpos = {
       .cpdf_anchor = cpdf_topLeft, .cpdf_coord1 = 20, .cpdf_coord2 = 20};
   int textfile = cpdf_fromFile("cpdflibmanual.pdf", "");
-  int textfile_all = cpdf_all(textfile);
+  const char* textfile_all = "all";
   cpdf_loadFont("A", "testinputs/NotoSans-Black.ttf");
   printf("---cpdf_addText()\n");
   cpdf_addText(false,                  /* Just get metrics, don't add text */
@@ -528,7 +457,7 @@ int main(int argc, char** argv) {
   printf("width is %i thousandths of a point\n", width);
   int stamp = cpdf_fromFile("logo.pdf", "");
   int stampee = cpdf_fromFile("cpdflibmanual.pdf", "");
-  int stamp_range = cpdf_all(stamp);
+  const char* stamp_range = "all";
   printf("---cpdf_stampOn()\n");
   cpdf_stampOn(stamp, stampee, stamp_range);
   prerr();
@@ -558,12 +487,10 @@ int main(int argc, char** argv) {
   cpdf_deletePdf(c2);
   cpdf_deletePdf(c3);
   cpdf_deletePdf(textfile);
-  cpdf_deleteRange(stamp_range);
-  cpdf_deleteRange(textfile_all);
 
   int undoc = cpdf_fromFile("cpdflibmanual.pdf", "");
   int logo = cpdf_fromFile("logo.pdf", "");
-  int r_undoc = cpdf_all(undoc);
+  const char* r_undoc = "all";
   printf("---cpdf_stampAsXObject()\n");
   char* name = cpdf_stampAsXObject(undoc, r_undoc, logo);
   prerr();
@@ -578,7 +505,6 @@ int main(int argc, char** argv) {
   cpdf_toFile(undoc, "testoutputs/08demo.pdf", false, false);
   cpdf_deletePdf(undoc);
   cpdf_deletePdf(logo);
-  cpdf_deleteRange(r_undoc);
 
   /* CHAPTER 9. Multipage facilities */
   printf("***** CHAPTER 9. Multipage facilities\n");
@@ -605,7 +531,7 @@ int main(int argc, char** argv) {
   cpdf_toFile(mp26, "testoutputs/09mp26.pdf", false, false);
   printf("---cpdf_chop()\n");
   int mp25a = cpdf_fromFile("cpdflibmanual.pdf", "");
-  int all25abc = cpdf_all(mp25a);
+  const char* all25abc = "all";
   cpdf_chop(mp25a, all25abc, 2, 3, false, false, false);
   prerr();
   cpdf_toFile(mp25a, "testoutputs/09mp25a.pdf", false, false);
@@ -620,7 +546,7 @@ int main(int argc, char** argv) {
   prerr();
   cpdf_toFile(mp25c, "testoutputs/09mp25c.pdf", false, false);
   printf("---cpdf_padBefore()\n");
-  int r = cpdf_range(1, 10);
+  const char* r = "1-10";
   int mp3 = cpdf_fromFile("cpdflibmanual.pdf", "");
   cpdf_padBefore(mp3, r);
   prerr();
@@ -657,22 +583,19 @@ int main(int argc, char** argv) {
   cpdf_deletePdf(mp25b);
   cpdf_deletePdf(mp25c);
   cpdf_deletePdf(mp26);
-  cpdf_deleteRange(r);
-  cpdf_deleteRange(all25abc);
 
   /* CHAPTER 10. Annotations */
   printf("***** CHAPTER 10. Annotations\n");
   int annot = cpdf_fromFile("cpdflibmanual.pdf", "");
   int annotlength;
   printf("---cpdf_annotationsJSON()\n");
-  int annot_all = cpdf_all(annot);
+  const char* annot_all = "all";
   void* data = cpdf_annotationsJSON(annot, annot_all, "", "", &annotlength);
   prerr();
   printf("---cpdf_annotationsJSON() links only\n");
-  int annot_p1 = cpdf_range(1, 1);
+  const char* annot_p1 = "1";
   cpdf_addRedactionAnnotation(annot, annot_p1, 10.0, 10.0, 50.0, 50.0, "",
                               "Helvetica", 10.0);
-  cpdf_deleteRange(annot_p1);
   free(data);
   data = cpdf_annotationsJSON(annot, annot_all, "", "", &annotlength);
   int linklength;
@@ -688,20 +611,18 @@ int main(int argc, char** argv) {
              nonlinklength > 10);
   free(linkdata);
   free(nonlinkdata);
-  cpdf_deleteRange(annot_all);
   printf("Contains %i bytes of data\n", annotlength);
   printf("---cpdf_removeAnnotations()\n");
-  int r_annot = cpdf_range(1, 1);
+  const char* r_annot = "1";
   cpdf_removeAnnotations(annot, r_annot, "", "");
   printf("---cpdf_setAnnotationsJSON()\n");
   cpdf_setAnnotationsJSON(annot, data, annotlength);
   cpdf_deletePdf(annot);
-  cpdf_deleteRange(r_annot);
 
   /* CHAPTER 11. Document Information and Metadata */
   printf("***** CHAPTER 11. Document Information and Metadata\n");
   int info = cpdf_fromFile("cpdflibmanual.pdf", "");
-  int r_info = cpdf_all(info);
+  const char* r_info = "all";
   printf("---cpdf_getVersion()\n");
   printf("minor version:%i\n", cpdf_getVersion(info));
   prerr();
@@ -973,21 +894,14 @@ int main(int argc, char** argv) {
   printf("---cpdf_addPageLabels()\n");
   cpdf_addPageLabels(info, cpdf_uppercaseRoman, "PREFIX-", 1, r_info, false);
   prerr();
-  printf("---cpdf: get page labels\n");
-  int pln = cpdf_startGetPageLabels(info);
+  printf("---cpdf_getPageLabels()\n");
+  int pln;
+  struct cpdf_pageLabel* labels = cpdf_getPageLabels(info, &pln);
   printf("There are %i labels\n", pln);
   prerr();
-  int pl1 = cpdf_getPageLabelStyle(0);
-  prerr();
-  char* pl2 = cpdf_getPageLabelPrefix(0);
-  prerr();
-  int pl3 = cpdf_getPageLabelOffset(0);
-  prerr();
-  int pl4 = cpdf_getPageLabelRange(0);
-  prerr();
-  printf("Page label: %i, %s, %i, %i\n", pl1, pl2, pl3, pl4);
-  cpdf_endGetPageLabels();
-  prerr();
+  printf("Page label: %i, %s, %i, %i\n", labels[0].style, labels[0].prefix,
+         labels[0].startpage, labels[0].startvalue);
+  cpdf_free(labels);
   printf("---cpdf_removePageLabels()\n");
   cpdf_removePageLabels(info);
   prerr();
@@ -1004,7 +918,6 @@ int main(int argc, char** argv) {
   cpdf_deletePdf(compjson);
   cpdf_deletePdf(info);
   cpdf_deletePdf(pijson);
-  cpdf_deleteRange(r_info);
 
   /* CHAPTER 12. File Attachments */
   printf("***** CHAPTER 12. File Attachments\n");
@@ -1022,22 +935,17 @@ int main(int argc, char** argv) {
   cpdf_attachFileToPageFromMemory((void*)0, 0, "metadata.txt", attachments, 1);
   prerr();
   cpdf_toFile(attachments, "testoutputs/12with_attachments.pdf", false, false);
-  printf("---cpdf: get attachments\n");
-  cpdf_startGetAttachments(attachments);
-  prerr();
-  int numatt = cpdf_numberGetAttachments();
+  printf("---cpdf_getAttachments()\n");
+  int numatt;
+  struct cpdf_attachment* atts = cpdf_getAttachments(attachments, &numatt);
   prerr();
   printf("There are %i attachments to get\n", numatt);
   for (int x = 0; x < numatt; x++) {
-    printf("Attachment %i is named %s\n", x, cpdf_getAttachmentName(x));
-    printf("It is on page %i\n", cpdf_getAttachmentPage(x));
-    int length;
-    cpdf_getAttachmentData(x, &length);
-    printf("Contains %i bytes of data\n", length);
+    printf("Attachment %i is named %s\n", x, atts[x].name);
+    printf("It is on page %i\n", atts[x].page);
+    printf("Contains %i bytes of data\n", atts[x].length);
   };
-  prerr();
-  cpdf_endGetAttachments();
-  prerr();
+  cpdf_free(atts);
   printf("---cpdf_removeAttachedFiles()\n");
   cpdf_removeAttachedFiles(attachments);
   prerr();
@@ -1047,44 +955,30 @@ int main(int argc, char** argv) {
 
   /* CHAPTER 13. Images */
   printf("***** CHAPTER 13. Images\n");
-  printf("---cpdf: get images\n");
+  printf("---cpdf_getImages()\n");
   int images2 = cpdf_fromFile("testinputs/image.pdf", "");
-  int n2 = cpdf_startGetImages(images2, true);
+  int n2;
+  struct cpdf_image* imgs = cpdf_getImages(images2, true, &n2);
   prerr();
   for (int x = 0; x < n2; x++) {
-    int objnum = cpdf_getImageObjNum(x);
-    char* pages = cpdf_getImagePages(x);
-    char* name = cpdf_getImageName(x);
-    int w = cpdf_getImageWidth(x);
-    int h = cpdf_getImageHeight(x);
-    int size = cpdf_getImageSize(x);
-    int bpc = cpdf_getImageBPC(x);
-    char* colspace = cpdf_getImageColSpace(x);
-    char* filter = cpdf_getImageFilter(x);
-    printf("IMAGE: %i, %s, %s, %i, %i, %i, %i, %s, %s\n", objnum, pages, name,
-           w, h, size, bpc, colspace, filter);
+    struct cpdf_image* i = &imgs[x];
+    printf("IMAGE: %i, %s, %s, %i, %i, %i, %i, %s, %s\n", i->objnum, i->pages,
+           i->name, i->width, i->height, i->size, i->bpc, i->colspace,
+           i->filter);
   }
-  prerr();
-  cpdf_endGetImages();
-  prerr();
-  printf("---cpdf: get image resolution\n");
+  cpdf_free(imgs);
+  printf("---cpdf_getImageResolution()\n");
   int images = cpdf_fromFile("testinputs/image.pdf", "");
-  int n = cpdf_startGetImageResolution(images, 500000., true);
+  int n;
+  struct cpdf_imageResolution* res =
+      cpdf_getImageResolution(images, 500000., true, &n);
   prerr();
   for (int x = 0; x < n; x++) {
-    int page = cpdf_getImageResolutionPageNumber(x);
-    char* name = cpdf_getImageResolutionImageName(x);
-    int xp = cpdf_getImageResolutionXPixels(x);
-    int yp = cpdf_getImageResolutionYPixels(x);
-    double xres = cpdf_getImageResolutionXRes(x);
-    double yres = cpdf_getImageResolutionYRes(x);
-    int objnum = cpdf_getImageResolutionObjNum(x);
-    printf("IMAGE: %i, %s, %i, %i, %f, %f, %i\n", page, name, xp, yp, xres,
-           yres, objnum);
+    struct cpdf_imageResolution* r = &res[x];
+    printf("IMAGE: %i, %s, %i, %i, %f, %f, %i\n", r->page, r->name, r->xpixels,
+           r->ypixels, r->xres, r->yres, r->objnum);
   }
-  prerr();
-  cpdf_endGetImageResolution();
-  prerr();
+  cpdf_free(res);
   printf("---cpdf_imageResolutionJSON()\n");
   int irlength;
   void* irdata = cpdf_imageResolutionJSON(images, &irlength, 300., true);
@@ -1100,36 +994,40 @@ int main(int argc, char** argv) {
   printf("***** CHAPTER 14. Fonts\n");
   int fonts = cpdf_fromFile("cpdflibmanual.pdf", "");
   int fonts2 = cpdf_fromFile("testinputs/frontmatter.pdf", "");
-  printf("---cpdf: Get Fonts\n");
-  cpdf_startGetFontInfo(fonts);
-  prerr();
-  int n_fonts = cpdf_numberFonts();
+  printf("---cpdf_getFonts()\n");
+  int n_fonts;
+  struct cpdf_font* fontlist = cpdf_getFonts(fonts, &n_fonts);
   prerr();
   for (int x = 0; x < 1; x++) {
-    printf("Page %i, font %s has type %s and encoding %s\n",
-           cpdf_getFontPage(x), cpdf_getFontName(x), cpdf_getFontType(x),
-           cpdf_getFontEncoding(x));
+    printf("Page %i, font %s has type %s and encoding %s\n", fontlist[x].page,
+           fontlist[x].name, fontlist[x].type, fontlist[x].encoding);
   };
-  prerr();
-  cpdf_endGetFontInfo();
-  prerr();
+  cpdf_free(fontlist);
   printf("---cpdf_fontsJSON()\n");
   int fontsjson = cpdf_fromFile("cpdflibmanual.pdf", "");
   int fontslength;
   void* fontsdata = cpdf_fontsJSON(fontsjson, &fontslength);
   printf("Contains %i bytes of data\n", fontslength);
+  printf("---cpdf_copyFont()\n");
+  cpdf_copyFont(fonts, fonts2, "all", 1, "/F55");
+  prerr();
+  cpdf_toFile(fonts2, "testoutputs/14copy_font.pdf", false, false);
+  int n_copied;
+  struct cpdf_font* copied = cpdf_getFonts(fonts2, &n_copied);
+  for (int x = 0; x < n_copied; x++)
+    if (copied[x].page == 1)
+      printf("After copy, page 1 has font %s\n", copied[x].name);
+  cpdf_free(copied);
+  printf("---cpdf_copyFont() with a missing font\n");
+  cpdf_copyFont(fonts, fonts2, "all", 1, "/NoSuchFont");
+  prerr();
   printf("---cpdf_removeFonts()\n");
-  int fontrange = cpdf_all(fonts);
   cpdf_removeFonts(fonts);
   prerr();
   cpdf_toFile(fonts, "testoutputs/14remove_fonts.pdf", false, false);
-  printf("---cpdf_copyFont()\n");
-  cpdf_copyFont(fonts, fonts2, fontrange, 1, "/F0");
-  prerr();
   cpdf_deletePdf(fonts);
   cpdf_deletePdf(fonts2);
   cpdf_deletePdf(fontsjson);
-  cpdf_deleteRange(fontrange);
 
   /* CHAPTER 15. PDF and JSON */
   printf("***** CHAPTER 15. PDF and JSON\n");
@@ -1162,14 +1060,13 @@ int main(int argc, char** argv) {
   /* CHAPTER 16. Optional Content Groups */
   int ocg = cpdf_fromFile("testinputs/has_ocgs.pdf", "");
   printf("***** CHAPTER 16. Optional Content Groups\n");
-  printf("---cpdf: Get OCG List\n");
-  int nocgs = cpdf_startGetOCGList(ocg);
+  printf("---cpdf_getOCGList()\n");
+  int nocgs;
+  char** ocgs = cpdf_getOCGList(ocg, &nocgs);
   prerr();
-  printf("%s", cpdf_OCGListEntry(0));
+  printf("%s", ocgs[0]);
   printf("\n");
-  prerr();
-  cpdf_endGetOCGList();
-  prerr();
+  cpdf_free(ocgs);
   printf("---cpdf_OCGCoalesce()\n");
   cpdf_OCGCoalesce(ocg);
   prerr();
@@ -1240,7 +1137,7 @@ int main(int argc, char** argv) {
   /* CHAPTER 18. Drawing on PDFs */
   printf("***** CHAPTER 18. Drawing on PDFs\n");
   int draw = cpdf_fromFile("hello.pdf", "");
-  int drawall = cpdf_all(draw);
+  const char* drawall = "all";
   printf("---cpdf_drawBegin()\n");
   cpdf_drawBegin();
   prerr();
@@ -1565,7 +1462,6 @@ int main(int argc, char** argv) {
   prerr();
   cpdf_toFile(draw, "testoutputs/drawn.pdf", false, false);
   cpdf_deletePdf(draw);
-  cpdf_deleteRange(drawall);
 
   /* CHAPTER 19. Miscellaneous */
   printf("***** CHAPTER 19. Miscellaneous\n");
@@ -1582,7 +1478,7 @@ int main(int argc, char** argv) {
   int misc11 = cpdf_fromFile("cpdflibmanual.pdf", "");
   int misc12 = cpdf_fromFile("cpdflibmanual.pdf", "");
   int misclogo = cpdf_fromFile("logo.pdf", "");
-  int misc_r = cpdf_all(misc);
+  const char* misc_r = "all";
   printf("---cpdf_draft()\n");
   cpdf_draft(misc, misc_r, true);
   prerr();
@@ -1670,7 +1566,6 @@ int main(int argc, char** argv) {
   cpdf_deletePdf(misc15);
   cpdf_deletePdf(misc16);
   cpdf_deletePdf(misclogo);
-  cpdf_deleteRange(misc_r);
 
   /* Functions added for cpdf 2.8 - 2.9.3, by chapter */
   printf("***** NEW FUNCTIONS (cpdf 2.8 - 2.9.3)\n");
@@ -1731,7 +1626,7 @@ int main(int argc, char** argv) {
   prerr();
   int uastamp = cpdf_blankDocumentPDFUA(cpdf_PDFUA2, "Stamped PDF/UA-2",
                                         cpdf_a4portrait, 1);
-  int uastamp_r = cpdf_all(uastamp);
+  const char* uastamp_r = "all";
   struct cpdf_position uapos = {
       .cpdf_anchor = cpdf_top, .cpdf_coord1 = 50.0, .cpdf_coord2 = 0.0};
   cpdf_addTextSimple(uastamp, uastamp_r, "Added with struct tree processing",
@@ -1740,7 +1635,6 @@ int main(int argc, char** argv) {
   cpdf_toFile(uastamp, "testoutputs/00processstructtrees.pdf", false, false);
   cpdf_setProcessStructTrees(false);
   cpdf_deletePdf(uastamp);
-  cpdf_deleteRange(uastamp_r);
 
   /* CHAPTER 6. Bookmarks */
   printf("---cpdf_getBookmarksJSON() preserving actions\n");
@@ -1756,7 +1650,7 @@ int main(int argc, char** argv) {
 
   /* CHAPTER 3. Pages */
   int n3 = cpdf_fromFile("cpdflibmanual.pdf", "");
-  int n3r = cpdf_all(n3);
+  const char* n3r = "all";
   printf("---cpdf_centerToFit()\n");
   cpdf_centerToFit(n3, n3r, 800.0, 900.0);
   prerr();
@@ -1770,23 +1664,21 @@ int main(int argc, char** argv) {
   prerr();
   cpdf_toFile(n3, "testoutputs/03stretch.pdf", false, false);
   cpdf_deletePdf(n3);
-  cpdf_deleteRange(n3r);
 
   /* CHAPTER 7. Presentations */
   printf("---cpdf_presentation()\n");
   int n7 = cpdf_fromFile("cpdflibmanual.pdf", "");
-  int n7r = cpdf_range(1, 5);
+  const char* n7r = "1-5";
   cpdf_presentation(n7, n7r, "Split", 10.0, true, true, 0, 1.0);
   prerr();
   cpdf_toFile(n7, "testoutputs/07presentation.pdf", false, false);
   cpdf_deletePdf(n7);
-  cpdf_deleteRange(n7r);
 
   /* CHAPTER 10. Annotations */
   int n10 = cpdf_fromFile("cpdflibmanual.pdf", "");
   int n10b = cpdf_fromFile("cpdflibmanual.pdf", "");
-  int n10r = cpdf_all(n10);
-  int n10one = cpdf_range(1, 1);
+  const char* n10r = "all";
+  const char* n10one = "1";
   printf("---cpdf_flattenAnnotations()\n");
   cpdf_flattenAnnotations(n10, n10r, "", "/Link");
   prerr();
@@ -1806,8 +1698,6 @@ int main(int argc, char** argv) {
   cpdf_deletePdf(n10);
   cpdf_deletePdf(n10b);
   cpdf_deletePdf(n10c);
-  cpdf_deleteRange(n10r);
-  cpdf_deleteRange(n10one);
 
   /* CHAPTER 11. Document Information and Metadata */
   int n11 = cpdf_fromFile("cpdflibmanual.pdf", "");
@@ -1849,24 +1739,21 @@ int main(int argc, char** argv) {
   cpdf_attachFileExtended("testinputs/png.png", n12, 1, "", "");
   prerr();
   cpdf_toFile(n12, "testoutputs/12attachextended.pdf", false, false);
-  cpdf_startGetAttachments(n12);
-  int n12n = cpdf_numberGetAttachments();
+  printf("---cpdf_getAttachments()\n");
+  int n12n;
+  struct cpdf_attachment* n12a = cpdf_getAttachments(n12, &n12n);
+  prerr();
   for (int x = 0; x < n12n; x++) {
-    printf("---cpdf_getAttachmentDescription()\n");
-    char* desc = cpdf_getAttachmentDescription(x);
-    prerr();
-    printf("---cpdf_getAttachmentRelationship()\n");
-    char* rel = cpdf_getAttachmentRelationship(x);
-    prerr();
     printf("attachment %s, page %i, description '%s', relationship '%s'\n",
-           cpdf_getAttachmentName(x), cpdf_getAttachmentPage(x), desc, rel);
+           n12a[x].name, n12a[x].page, n12a[x].description,
+           n12a[x].relationship);
   }
-  cpdf_endGetAttachments();
+  cpdf_free(n12a);
   cpdf_deletePdf(n12);
 
   /* CHAPTER 13. Images */
   int n13 = cpdf_fromFile("testinputs/image.pdf", "");
-  int n13r = cpdf_all(n13);
+  const char* n13r = "all";
   printf("---cpdf_extractImages()\n");
   cpdf_extractImages(n13, n13r, "testoutputs/13extracted%%%", false, true);
   prerr();
@@ -1882,9 +1769,8 @@ int main(int argc, char** argv) {
   prerr();
   cpdf_toFile(n13, "testoutputs/13processimages.pdf", false, false);
   cpdf_deletePdf(n13);
-  cpdf_deleteRange(n13r);
   int n13b = cpdf_fromFile("hello.pdf", "");
-  int n13br = cpdf_all(n13b);
+  const char* n13br = "all";
   printf("---cpdf_rasterize()\n");
   cpdf_rasterize(n13b, n13br, "png16m", 72.0);
   prerr();
@@ -1896,34 +1782,33 @@ int main(int argc, char** argv) {
   prerr();
   cpdf_deletePdf(n13b);
   cpdf_deletePdf(n13c);
-  cpdf_deleteRange(n13br);
 
   /* CHAPTER 15. PDF and JSON */
   printf("---cpdf_pageContentJSON()\n");
   int n15 = cpdf_fromFile("hello.pdf", "");
-  int n15r = cpdf_all(n15);
+  const char* n15r = "all";
   int pcjlen;
   void* pcjdata = cpdf_pageContentJSON(n15, n15r, &pcjlen);
   prerr();
   printf("page content JSON length > 0: %i\n", pcjlen > 0);
   free(pcjdata);
   cpdf_deletePdf(n15);
-  cpdf_deleteRange(n15r);
 
   /* CHAPTER 16. Optional Content Groups */
   int n16 = cpdf_fromFile("testinputs/has_ocgs.pdf", "");
   printf("---cpdf_OCGReplace()\n");
   cpdf_OCGReplace(n16, "testinputs/ocgs.json");
   prerr();
-  int n16n = cpdf_startGetOCGList(n16);
-  for (int x = 0; x < n16n; x++) printf("OCG: %s\n", cpdf_OCGListEntry(x));
-  cpdf_endGetOCGList();
+  int n16n;
+  char** n16ocgs = cpdf_getOCGList(n16, &n16n);
+  for (int x = 0; x < n16n; x++) printf("OCG: %s\n", n16ocgs[x]);
+  cpdf_free(n16ocgs);
   cpdf_toFile(n16, "testoutputs/16ocgreplace.pdf", false, false);
   printf("---cpdf_OCGRemove()\n");
   cpdf_OCGRemove(n16);
   prerr();
-  printf("OCGs after removal = %i\n", cpdf_startGetOCGList(n16));
-  cpdf_endGetOCGList();
+  cpdf_free(cpdf_getOCGList(n16, &n16n));
+  printf("OCGs after removal = %i\n", n16n);
   cpdf_toFile(n16, "testoutputs/16ocgremove.pdf", false, false);
   cpdf_deletePdf(n16);
 
@@ -1937,21 +1822,19 @@ int main(int argc, char** argv) {
                                     cpdf_usletterportrait, 1);
   prerr();
   cpdf_toFile(ua2, "testoutputs/17pdfua2.pdf", false, false);
-  printf("---cpdf_portfolioAddFile()\n");
-  cpdf_portfolioAddFile("hello.pdf", "Source", "A hello world PDF");
-  prerr();
-  cpdf_portfolioAddFile("testinputs/png.png", "", "");
-  prerr();
   printf("---cpdf_portfolio()\n");
   int n17 = cpdf_fromFile("logo.pdf", "");
-  cpdf_portfolio(n17);
+  const char* pfiles[] = {"hello.pdf", "testinputs/png.png"};
+  const char* prels[] = {"Source", ""};
+  const char* pdescs[] = {"A hello world PDF", ""};
+  cpdf_portfolio(n17, pfiles, prels, pdescs, 2);
   prerr();
   cpdf_toFile(n17, "testoutputs/17portfolio.pdf", false, false);
   cpdf_deletePdf(n17);
 
   /* CHAPTER 19. Miscellaneous */
   int n19 = cpdf_fromFile("cpdflibmanual.pdf", "");
-  int n19r = cpdf_all(n19);
+  const char* n19r = "all";
   printf("---cpdf_containsJavaScript()\n");
   printf("contains JavaScript = %i\n", cpdf_containsJavaScript(n19));
   prerr();
@@ -1993,9 +1876,9 @@ int main(int argc, char** argv) {
   int n19b = cpdf_fromFile("testinputs/has_attachments.pdf", "");
   cpdf_sanitize(n19b);
   prerr();
-  cpdf_startGetAttachments(n19b);
-  printf("attachments after sanitize = %i\n", cpdf_numberGetAttachments());
-  cpdf_endGetAttachments();
+  int n19bn;
+  cpdf_free(cpdf_getAttachments(n19b, &n19bn));
+  printf("attachments after sanitize = %i\n", n19bn);
   cpdf_toFile(n19b, "testoutputs/19sanitize.pdf", false, false);
   cpdf_deletePdf(n19b);
   printf("---cpdf_getObjJSON()\n");
@@ -2031,7 +1914,6 @@ int main(int argc, char** argv) {
   prerr();
   cpdf_deletePdf(n19c);
   cpdf_deletePdf(n19);
-  cpdf_deleteRange(n19r);
 
   /* CHAPTER 20. Accessibility (PDF/UA) */
   printf("***** CHAPTER 20. Accessibility (PDF/UA)\n");
@@ -2080,9 +1962,9 @@ int main(int argc, char** argv) {
   /* CHAPTER 21. Redaction */
   printf("***** CHAPTER 21. Redaction\n");
   int n21 = cpdf_fromFile("cpdflibmanual.pdf", "");
-  int n21one = cpdf_range(1, 1);
-  int n21two = cpdf_range(2, 2);
-  int n21all = cpdf_all(n21);
+  const char* n21one = "1";
+  const char* n21two = "2";
+  const char* n21all = "all";
   printf("---cpdf_redactReset()\n");
   cpdf_redactReset();
   prerr();
@@ -2141,9 +2023,6 @@ int main(int argc, char** argv) {
   cpdf_deletePdf(n21b);
   cpdf_deletePdf(n21c);
   cpdf_deletePdf(n21d);
-  cpdf_deleteRange(n21one);
-  cpdf_deleteRange(n21two);
-  cpdf_deleteRange(n21all);
   /*cpdf_onExit();*/
   return 0;
 }

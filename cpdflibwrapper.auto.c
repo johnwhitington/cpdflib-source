@@ -2,420 +2,11 @@
 #include <caml/bigarray.h>
 #include <caml/callback.h>
 #include <caml/memory.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-
-/* __AUTODEF unit->unit
-void cpdf_~() {
-  CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
-  fn_v = *caml_named_value("~");
-  unit_v = caml_callback(fn_v, Val_unit);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF string->string->int
-int cpdf_~(char *one, char *two) {
-  CAMLparam0();
-  CAMLlocal4(fn_v, one_v, two_v, result_v);
-  fn_v = *caml_named_value("~");
-  one_v = caml_copy_string(one);
-  two_v = caml_copy_string(two);
-  result_v = caml_callback2(fn_v, one_v, two_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(result_v));
-}
-*/
-
-/* __AUTODEF float->float
-double cpdf_~(double f) {
-  CAMLparam0();
-  CAMLlocal3(fn, in, out);
-  fn = *caml_named_value("~");
-  in = caml_copy_double(f);
-  out = caml_callback(fn, in);
-  updateLastError();
-  CAMLreturnT(double, Double_val(out));
-}
-*/
-
-/* __AUTODEF int->int
-int cpdf_~(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("~");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-*/
-
-/* __AUTODEF int->int->int
-int cpdf_~(int a, int b) {
-  CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("~");
-  out_v = caml_callback2(fn, av, bv);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-*/
-
-/* __AUTODEF int->unit
-void cpdf_~(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("~");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->string->unit
-void cpdf_~(int pdf, char *s) {
-  CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("~");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->int->unit
-void cpdf_~(int o, int n) {
-  CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("~");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF float->unit
-void cpdf_~(double o) {
-  CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("~");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF float->float->unit
-void cpdf_~(double o, double n) {
-  CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("~");
-  o_v = caml_copy_double(o);
-  n_v = caml_copy_double(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF float->float->float->unit
-void cpdf_~(double o, double n, double m) {
-  CAMLparam0();
-  CAMLlocal5(fn, o_v, n_v, m_v, unit_out);
-  fn = *caml_named_value("~");
-  o_v = caml_copy_double(o);
-  n_v = caml_copy_double(n);
-  m_v = caml_copy_double(m);
-  unit_out = caml_callback3(fn, o_v, n_v, m_v);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF float->float->float->float->unit
-void cpdf_~(double o, double n, double m, double p) {
-  CAMLparam0();
-  CAMLlocal2(fn, unit_out);
-  CAMLlocalN(args, 4);
-  fn = *caml_named_value("~");
-  args[0] = caml_copy_double(o);
-  args[1] = caml_copy_double(n);
-  args[2] = caml_copy_double(m);
-  args[3] = caml_copy_double(p);
-  unit_out = caml_callbackN(fn, 4, args);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF float->float->float->float->float->float->unit
-void cpdf_~(double o, double n, double m, double p, double q, double r) {
-  CAMLparam0();
-  CAMLlocal2(fn, unit_out);
-  CAMLlocalN(args, 6);
-  fn = *caml_named_value("~");
-  args[0] = caml_copy_double(o);
-  args[1] = caml_copy_double(n);
-  args[2] = caml_copy_double(m);
-  args[3] = caml_copy_double(p);
-  args[4] = caml_copy_double(q);
-  args[5] = caml_copy_double(r);
-  unit_out = caml_callbackN(fn, 6, args);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF unit->int
-int cpdf_~(void) {
-  CAMLparam0();
-  CAMLlocal3(f_v, unit_v, int_v);
-  f_v = *caml_named_value("~");
-  unit_v = Val_unit;
-  int_v = caml_callback(f_v, unit_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(int_v));
-}
-*/
-
-/* __AUTODEF int->string
-char *cpdf_~(int key) {
-  CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("~");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
-  updateLastError();
-  CAMLreturnT(char *, (char *)String_val(out_v));
-}
-*/
-
-/* __AUTODEF string->int
-int cpdf_~(char *str) {
-  CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("~");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out));
-}
-*/
-
-/* __AUTODEF string->unit
-void cpdf_~(char *str) {
-  CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("~");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF string->string->unit
-void cpdf_~(char *str, char* str2) {
-  CAMLparam0();
-  CAMLlocal4(fn, instr, instr2, out);
-  fn = *caml_named_value("~");
-  instr = caml_copy_string(str);
-  instr2 = caml_copy_string(str2);
-  out = caml_callback2(fn, instr, instr2);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->string->int
-int cpdf_~(int i, char *str) {
-  CAMLparam0();
-  CAMLlocal4(fn, ini, instr, out);
-  fn = *caml_named_value("~");
-  ini = Val_int(i);
-  instr = caml_copy_string(str);
-  out = caml_callback2(fn, ini, instr);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out));
-}
-*/
-
-/* __AUTODEF int->int->string
-char *cpdf_~(int a, int b) {
-  CAMLparam0();
-  CAMLlocal4(fn, a_v, b_v, out);
-  fn = *caml_named_value("~");
-  a_v = Val_int(a);
-  b_v = Val_int(b);
-  out = caml_callback2(fn, a_v, b_v);
-  updateLastError();
-  CAMLreturnT(char *, (char *)String_val(out));
-}
-*/
-
-/* __AUTODEF int->int->int->unit
-void cpdf_~(int pdf, int range, int angle) {
-  CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
-  fn = *caml_named_value("~");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  angle_v = Val_int(angle);
-  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->float
-double cpdf_~(int serial) {
-  CAMLparam0();
-  CAMLlocal3(fn, serial_v, out_v);
-  fn = *caml_named_value("~");
-  serial_v = Val_int(serial);
-  out_v = caml_callback(fn, serial_v);
-  updateLastError();
-  CAMLreturnT(int, Double_val(out_v));
-}
-*/
-
-/* __AUTODEF int->int->float->float->unit
-void cpdf_~(int pdf, int range, double sx, double sy) {
-  CAMLparam0();
-  CAMLlocal2(fn, unit);
-  CAMLlocalN(args, 4);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(sx);
-  args[3] = caml_copy_double(sy);
-  fn = *caml_named_value("~");
-  unit = caml_callbackN(fn, 4, args);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->int->float->float->float->unit
-void cpdf_~(int pdf, int range, double w, double h, double scale) {
-  CAMLparam0();
-  CAMLlocalN(args, 5);
-  CAMLlocal2(fn, unit);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(w);
-  args[3] = caml_copy_double(h);
-  args[4] = caml_copy_double(scale);
-  fn = *caml_named_value("~");
-  unit = caml_callbackN(fn, 5, args);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->int->int->float->unit
-void cpdf_~(int pdf, int range, int papersize, double scale) {
-  CAMLparam0();
-  CAMLlocalN(args, 4);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = Val_int(papersize);
-  args[3] = caml_copy_double(scale);
-  fn = *caml_named_value("~");
-  unit = caml_callbackN(fn, 4, args);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->int->float->float->float->float->unit
-void cpdf_~(int pdf, int range, double x, double y, double w, double h) {
-  CAMLparam0();
-  CAMLlocalN(args, 6);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(x);
-  args[3] = caml_copy_double(y);
-  args[4] = caml_copy_double(w);
-  args[5] = caml_copy_double(h);
-  fn = *caml_named_value("~");
-  unit = caml_callbackN(fn, 6, args);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->int->string->unit
-void cpdf_~(int pdf, int range, char *box) {
-  CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, box_v);
-  fn = *caml_named_value("~");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  box_v = caml_copy_string(box);
-  unit = caml_callback3(fn, pdf_v, range_v, box_v);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF string->int->int->int->unit
-void cpdf_addContent(char *s, int before, int pdf, int range) {
-  CAMLparam0();
-  CAMLlocal2(fn, out);
-  CAMLlocalN(args, 4);
-  args[0] = caml_copy_string(s);
-  args[1] = Val_int(before);
-  args[2] = Val_int(pdf);
-  args[3] = Val_int(range);
-  fn = *caml_named_value("addContent");
-  out = caml_callbackN(fn, 4, args);
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->int->int->string
-char *cpdf_~(int pdf, int range, int stamp_pdf) {
-  CAMLparam0();
-  CAMLlocal5(pdf_v, range_v, stamp_pdf_v, fn, name_v);
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  stamp_pdf_v = Val_int(stamp_pdf);
-  fn = *caml_named_value("~");
-  name_v = caml_callback3(fn, pdf_v, range_v, stamp_pdf_v);
-  updateLastError();
-  CAMLreturnT(char *, (char *)String_val(name_v));
-}
-*/
-
-/* __AUTODEF int->int->string->int
-int cpdf_~(int pdf, int pagenumber, char *boxname) {
-  CAMLparam0();
-  CAMLlocal4(fn, pdf_v, pagenumber_v, boxname_v);
-  CAMLlocal1(out_v);
-  fn = *caml_named_value("~");
-  pdf_v = Val_int(pdf);
-  pagenumber_v = Val_int(pagenumber);
-  boxname_v = caml_copy_string(boxname);
-  out_v = caml_callback3(fn, pdf_v, pagenumber_v, boxname_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-*/
 
 /* __AUTODEF int->int->float*->float*->float*->float*->unit
 void cpdf_~(int pdf, int pagenumber, double *minx, double *maxx,
@@ -436,212 +27,6 @@ void cpdf_~(int pdf, int pagenumber, double *minx, double *maxx,
   *maxx = Double_val(maxx_v);
   *miny = Double_val(miny_v);
   *maxy = Double_val(maxy_v);
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->int->float->float->float->float->unit
-void cpdf_~(int pdf, int range, double minx, double maxx, double miny,
-                      double maxy) {
-  CAMLparam0();
-  CAMLlocalN(args, 6);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(minx);
-  args[3] = caml_copy_double(maxx);
-  args[4] = caml_copy_double(miny);
-  args[5] = caml_copy_double(maxy);
-  fn = *caml_named_value("~");
-  unit = caml_callbackN(fn, 6, args);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->int->string->int->int->int->unit
-void cpdf_~(int pdf, enum cpdf_pageLabelStyle style, char *prefix,
-                        int offset, int range, int progress) {
-  CAMLparam0();
-  CAMLlocal2(fn, out_v);
-  fn = *caml_named_value("~");
-  CAMLlocalN(args, 6);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(style);
-  args[2] = caml_copy_string(prefix);
-  args[3] = Val_int(offset);
-  args[4] = Val_int(range);
-  args[5] = Val_int(progress);
-  out_v = caml_callbackN(fn, 6, args);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF string->int->unit
-void cpdf_~(char *filename, int pdf) {
-  CAMLparam0();
-  CAMLlocal4(unit, fn, filename_v, pdf_v);
-  fn = *caml_named_value("~");
-  filename_v = caml_copy_string(filename);
-  pdf_v = Val_int(pdf);
-  unit = caml_callback2(fn, filename_v, pdf_v);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF string->int->int->unit
-void cpdf_~(char *filename, int pdf, int pagenumber) {
-  CAMLparam0();
-  CAMLlocal5(unit, fn, filename_v, pdf_v, pagenumber_v);
-  fn = *caml_named_value("~");
-  filename_v = caml_copy_string(filename);
-  pdf_v = Val_int(pdf);
-  pagenumber_v = Val_int(pagenumber);
-  unit = caml_callback3(fn, filename_v, pdf_v, pagenumber_v);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->float->int
-int cpdf_~(int pdf, double res) {
-  CAMLparam0();
-  CAMLlocal4(fn, pdf_v, out_v, res_v);
-  fn = *caml_named_value("~");
-  pdf_v = Val_int(pdf);
-  res_v = caml_copy_double(res);
-  out_v = caml_callback2(fn, pdf_v, res_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-*/
-
-/* __AUTODEF int->int->int->int->string->unit
-void cpdf_~(int from_pdf, int to_pdf, int range, int pagenumber,
-                   char *fontname) {
-  CAMLparam0();
-  CAMLlocal2(fn_v, out_v);
-  fn_v = *caml_named_value("~");
-  CAMLlocalN(args, 5);
-  args[0] = Val_int(from_pdf);
-  args[1] = Val_int(to_pdf);
-  args[2] = Val_int(range);
-  args[3] = Val_int(pagenumber);
-  args[4] = caml_copy_string(fontname);
-  out_v = caml_callbackN(fn_v, 5, args);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->int->int->int->int->int->int->unit
-void cpdf_~(int a, int b, int c, int d, int e, int f, int g) {
-  CAMLparam0();
-  CAMLlocal2(fn_v, out_v);
-  fn_v = *caml_named_value("~");
-  CAMLlocalN(args, 7);
-  args[0] = Val_int(a);
-  args[1] = Val_int(b);
-  args[2] = Val_int(c);
-  args[3] = Val_int(d);
-  args[4] = Val_int(e);
-  args[5] = Val_int(f);
-  args[6] = Val_int(g);
-  out_v = caml_callbackN(fn_v, 7, args);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->string->string->unit
-void cpdf_~(int pdf, char *f, char *t) {
-  CAMLparam0();
-  CAMLlocal5(pdf_v, unit_v, fn, f_v, t_v);
-  pdf_v = Val_int(pdf);
-  fn = *caml_named_value("~");
-  f_v = caml_copy_string(f);
-  t_v = caml_copy_string(t);
-  unit_v = caml_callback3(fn, pdf_v, f_v, t_v);
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF float->float->int->int
-int cpdf_~(double width, double height, int pages) {
-  CAMLparam0();
-  CAMLlocal5(fn, width_v, height_v, pages_v, out);
-  fn = *caml_named_value("~");
-  width_v = caml_copy_double(width);
-  height_v = caml_copy_double(height);
-  pages_v = Val_int(pages);
-  out = caml_callback3(fn, width_v, height_v, pages_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out));
-}
-*/
-
-/* __AUTODEF float->float->string->float->string->int
-int cpdf_~(double w, double h, char* font, double fontsize,
-                   char *filename) {
-  CAMLparam0();
-  CAMLlocal2(fn_v, out_v);
-  CAMLlocalN(args, 5);
-  args[0] = caml_copy_double(w);
-  args[1] = caml_copy_double(h);
-  args[2] = caml_copy_string(font);
-  args[3] = caml_copy_double(fontsize);
-  args[4] = caml_copy_string(filename);
-  fn_v = *caml_named_value("~");
-  out_v = caml_callbackN(fn_v, 5, args);
-  CAMLreturnT(int, Int_val(out_v));
-}
-*/
-
-/* __AUTODEF int->string->float->string->int
-int cpdf_~(int papersize, char* font, double fontsize,
-                        char *filename) {
-  CAMLparam0();
-  CAMLlocal2(fn_v, out_v);
-  CAMLlocalN(args, 4);
-  fn_v = *caml_named_value("~");
-  args[0] = Val_int(papersize);
-  args[1] = caml_copy_string(font);
-  args[2] = caml_copy_double(fontsize);
-  args[3] = caml_copy_string(filename);
-  out_v = caml_callbackN(fn_v, 4, args);
-  CAMLreturnT(int, Int_val(out_v));
-}
-*/
-
-/* __AUTODEF int->int->float->unit
-void cpdf_~(int pdf, int range, double minwidth) {
-  CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, minwidth_v);
-  fn = *caml_named_value("~");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  minwidth_v = caml_copy_double(minwidth);
-  unit = caml_callback3(fn, pdf_v, range_v, minwidth_v);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->string->string->string->unit
-void cpdf_~(int pdf, char *key, char *newvalue,
-                                 char *searchterm) {
-  CAMLparam0();
-  CAMLlocal2(fn_v, out_v);
-  CAMLlocalN(args, 4);
-  fn_v = *caml_named_value("~");
-  args[0] = Val_int(pdf);
-  args[1] = caml_copy_string(key);
-  args[2] = caml_copy_string(newvalue);
-  args[3] = caml_copy_string(searchterm);
-  out_v = caml_callbackN(fn_v, 4, args);
-  updateLastError();
   CAMLreturn0;
 }
 */
@@ -748,50 +133,6 @@ void cpdf_~(int pdf, void *data, int len) {
 }
 */
 
-/* __AUTODEF string->string->int->int
-int cpdf_~(char *one, char *two, int three) {
-  CAMLparam0();
-  CAMLlocal5(fn_v, one_v, two_v, three_v, result_v);
-  fn_v = *caml_named_value("~");
-  one_v = caml_copy_string(one);
-  two_v = caml_copy_string(two);
-  three_v = Val_int(three);
-  result_v = caml_callback3(fn_v, one_v, two_v, three_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(result_v));
-}
-*/
-
-/* __AUTODEF string->string->string->unit
-void cpdf_~(char *one, char *two, char *three) {
-  CAMLparam0();
-  CAMLlocal5(fn_v, one_v, two_v, three_v, unit_v);
-  fn_v = *caml_named_value("~");
-  one_v = caml_copy_string(one);
-  two_v = caml_copy_string(two);
-  three_v = caml_copy_string(three);
-  unit_v = caml_callback3(fn_v, one_v, two_v, three_v);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
-/* __AUTODEF int->int->string->string->unit
-void cpdf_~(int pdf, int range, char *one, char *two) {
-  CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
-  CAMLlocalN(args, 4);
-  fn_v = *caml_named_value("~");
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_string(one);
-  args[3] = caml_copy_string(two);
-  unit_v = caml_callbackN(fn_v, 4, args);
-  updateLastError();
-  CAMLreturn0;
-}
-*/
-
 /* __AUTODEF int->string->int*->void*
 void *cpdf_~(int pdf, char *str, int *retlen) {
   CAMLparam0();
@@ -891,7 +232,8 @@ enum cpdf_pageLabelStyle {
   cpdf_uppercaseRoman,
   cpdf_lowercaseRoman,
   cpdf_uppercaseLetters,
-  cpdf_lowercaseLetters
+  cpdf_lowercaseLetters,
+  cpdf_noLabelPrefixOnly
 };
 
 enum cpdf_layout {
@@ -923,6 +265,59 @@ enum cpdf_join {
   cpdf_joinBevel
 };
 
+/* These must match the definitions in cpdflibwrapper.h */
+struct cpdf_bookmark {
+  int level;
+  int page;
+  char *text;
+  int open;
+};
+
+struct cpdf_pageLabel {
+  int style;
+  char *prefix;
+  int startpage;
+  int startvalue;
+};
+
+struct cpdf_attachment {
+  char *name;
+  int page;
+  char *description;
+  char *relationship;
+  void *data;
+  int length;
+};
+
+struct cpdf_image {
+  int objnum;
+  char *pages;
+  char *name;
+  int width;
+  int height;
+  int size;
+  int bpc;
+  char *colspace;
+  char *filter;
+};
+
+struct cpdf_imageResolution {
+  int page;
+  char *name;
+  int xpixels;
+  int ypixels;
+  double xres;
+  double yres;
+  int objnum;
+};
+
+struct cpdf_font {
+  int page;
+  char *name;
+  char *type;
+  char *encoding;
+};
+
 /* CHAPTER 0. Preliminaries */
 
 void cpdf_startup(char **argv) {
@@ -938,8 +333,80 @@ int cpdf_fLastError(void) { return cpdf_lastError; }
 
 char *cpdf_fLastErrorString(void) { return cpdf_lastErrorString; }
 
-/* For .NET, expose the C free function */
+/* Free memory returned by cpdflib. Exposed for .NET etc., which cannot call
+ * the C library's free directly. */
 void cpdf_free(void *ptr) { free(ptr); }
+
+/* Copy a string into newly-allocated memory. */
+static char *copy_string(const char *s) {
+  size_t len = strlen(s) + 1;
+  char *r = malloc(len);
+  if (r != NULL) memcpy(r, s, len);
+  return r;
+}
+
+/*
+ * Functions which return an array of structs (cpdf_getBookmarks etc.) return
+ * a single block of memory, holding the structs followed by any strings or
+ * data they point to, so that the caller can free everything with one call
+ * to cpdf_free. A packfield describes one pointer field of such a struct: the
+ * offset of the pointer and, for binary data, the offset of the int field
+ * holding its length. For a NUL-terminated string, len_offset is -1.
+ */
+struct packfield {
+  size_t ptr_offset;
+  long len_offset;
+};
+
+static size_t packfield_size(char *item, const struct packfield *f) {
+  char *p = *(char **)(item + f->ptr_offset);
+  if (p == NULL) return 0;
+  if (f->len_offset < 0) return strlen(p) + 1;
+  return (size_t) * (int *)(item + f->len_offset);
+}
+
+/*
+ * pack(items, n, size, fields, nfields) takes n structs of the given size,
+ * whose pointer fields point to separately malloc'd memory, and builds the
+ * single block. The originals, and the items array itself, are freed.
+ */
+static void *pack(void *items, int n, size_t size,
+                  const struct packfield *fields, int nfields) {
+  size_t total = (size_t)n * size;
+  for (int i = 0; i < n; i++)
+    for (int f = 0; f < nfields; f++)
+      total += packfield_size((char *)items + i * size, &fields[f]);
+  char *block = malloc(total > 0 ? total : 1);
+  char *pool = block + (size_t)n * size;
+  if (block != NULL && n > 0) memcpy(block, items, (size_t)n * size);
+  for (int i = 0; i < n; i++)
+    for (int f = 0; f < nfields; f++) {
+      char *orig = (char *)items + i * size;
+      char **orig_p = (char **)(orig + fields[f].ptr_offset);
+      if (block != NULL && *orig_p != NULL) {
+        size_t len = packfield_size(orig, &fields[f]);
+        memcpy(pool, *orig_p, len);
+        *(char **)(block + i * size + fields[f].ptr_offset) = pool;
+        pool += len;
+      }
+      free(*orig_p);
+    }
+  free(items);
+  return block;
+}
+
+/* Pack an array of n strings. */
+static char **pack_strings(char **strings, int n) {
+  const struct packfield f[] = {{0, -1}};
+  return pack(strings, n, sizeof(char *), f, 1);
+}
+
+/*
+ * The aggregate functions call several OCaml functions in turn. Errors are
+ * sticky until cpdf_clearError, so a call failed if there was no error
+ * beforehand but there is one afterwards.
+ */
+#define FAILED_SINCE(prior) ((prior) == 0 && cpdf_lastError != 0)
 
 /*
  * Get the latest error from OCaml and replicate it here in C. Also update
@@ -992,32 +459,44 @@ void cpdf_clearError(void) {
 /* __AUTO fromMemoryLazy void*->int->string->int */
 /* __AUTO deletePdf int->unit */
 /* __AUTO replacePdf int->int->unit */
-/* __AUTO startEnumeratePDFs unit->int */
-/* __AUTO enumeratePDFsKey int->int */
-/* __AUTO enumeratePDFsInfo int->string */
-/* __AUTO endEnumeratePDFs unit->unit */
+/* __AUTOSTATIC startEnumeratePDFs unit->int */
+/* __AUTOSTATIC enumeratePDFsKey int->int */
+/* __AUTOSTATIC endEnumeratePDFs unit->unit */
+
+int *cpdf_enumeratePDFs(int *n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startEnumeratePDFs();
+  int *keys = malloc((count > 0 ? count : 1) * sizeof(int));
+  for (int i = 0; i < count; i++) keys[i] = cpdf_enumeratePDFsKey(i);
+  cpdf_endEnumeratePDFs();
+  if (FAILED_SINCE(prior)) {
+    free(keys);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return keys;
+}
 /* __AUTO ptOfCm float->float */
 /* __AUTO ptOfMm float->float */
 /* __AUTO ptOfIn float->float */
 /* __AUTO cmOfPt float->float */
 /* __AUTO mmOfPt float->float */
 /* __AUTO inOfPt float->float */
-/* __AUTO parsePagespec int->string->int */
+int *cpdf_parsePagespec(int pdf, char *range, int *n) {
+  CAMLparam0();
+  CAMLlocal2(fn, result_v);
+  fn = *caml_named_value("parsePagespec");
+  result_v = caml_callback2(fn, Val_int(pdf), caml_copy_string(range));
+  updateLastError();
+  int len = Wosize_val(result_v);
+  int *pages = malloc((len > 0 ? len : 1) * sizeof(int));
+  for (int i = 0; i < len; i++) pages[i] = Int_val(Field(result_v, i));
+  *n = len;
+  CAMLreturnT(int *, pages);
+}
+
 /* __AUTO validatePagespec string->int */
-/* __AUTO stringOfPagespec int->int->string */
-/* __AUTO blankRange unit->int */
-/* __AUTO deleteRange int->unit */
-/* __AUTO range int->int->int */
-/* __AUTO all int->int */
-/* __AUTO even int->int */
-/* __AUTO odd int->int */
-/* __AUTO rangeUnion int->int->int */
-/* __AUTO difference int->int->int */
-/* __AUTO removeDuplicates int->int */
-/* __AUTO rangeLength int->int */
-/* __AUTO rangeGet int->int->int */
-/* __AUTO rangeAdd int->int->int */
-/* __AUTO isInRange int->int->int */
 /* __AUTO pages int->int */
 /* __AUTO pagesFast string->string->int */
 
@@ -1274,7 +753,7 @@ int cpdf_merge(int *pdfs, int len, int retain_numbering,
 }
 
 int cpdf_mergeSame(int *pdfs, int len, int retain_numbering,
-                   int remove_duplicate_fonts, int *ranges) {
+                   int remove_duplicate_fonts, char **ranges) {
   CAMLparam0();
   CAMLlocal3(array, rangearray, fn);
   CAMLlocal2(temp, out);
@@ -1287,7 +766,7 @@ int cpdf_mergeSame(int *pdfs, int len, int retain_numbering,
     Store_field(array, x, temp);
   };
   for (x = 0; x < len; x++) {
-    temp = Val_int(ranges[x]);
+    temp = caml_copy_string(ranges[x]);
     Store_field(rangearray, x, temp);
   };
   fn = *caml_named_value("mergeSame");
@@ -1300,21 +779,21 @@ int cpdf_mergeSame(int *pdfs, int len, int retain_numbering,
   CAMLreturnT(int, Int_val(out));
 }
 
-/* __AUTO selectPages int->int->int */
+/* __AUTO selectPages int->string->int */
 
 /* CHAPTER 3. Pages */
 
-/* __AUTO scalePages int->int->float->float->unit */
-/* __AUTO scaleToFit int->int->float->float->float->unit */
-/* __AUTO scaleToFitPaper int->int->int->float->unit */
+/* __AUTO scalePages int->string->float->float->unit */
+/* __AUTO scaleToFit int->string->float->float->float->unit */
+/* __AUTO scaleToFitPaper int->string->int->float->unit */
 
-void cpdf_scaleContents(int pdf, int range, struct cpdf_position pos,
+void cpdf_scaleContents(int pdf, char *range, struct cpdf_position pos,
                         double scale) {
   CAMLparam0();
   CAMLlocalN(args, 6);
   CAMLlocal3(unit, camlpos, fn);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = Val_int(pos.cpdf_anchor);
   args[3] = caml_copy_double(pos.cpdf_coord1);
   args[4] = caml_copy_double(pos.cpdf_coord2);
@@ -1325,25 +804,25 @@ void cpdf_scaleContents(int pdf, int range, struct cpdf_position pos,
   CAMLreturn0;
 }
 
-/* __AUTO shiftContents int->int->float->float->unit */
-/* __AUTO shiftBoxes int->int->float->float->unit */
-/* __AUTO rotate int->int->int->unit */
-/* __AUTO rotateBy int->int->int->unit */
-/* __AUTO rotateContents int->int->float->unit */
-/* __AUTO upright int->int->unit */
-/* __AUTO hFlip int->int->unit */
-/* __AUTO vFlip int->int->unit */
-/* __AUTO crop int->int->float->float->float->float->unit */
-/* __AUTO removeCrop int->int->unit */
-/* __AUTO removeTrim int->int->unit */
-/* __AUTO removeArt int->int->unit */
-/* __AUTO removeBleed int->int->unit */
-/* __AUTO trimMarks int->int->unit */
-/* __AUTO showBoxes int->int->unit */
-/* __AUTO hardBox int->int->string->unit */
-/* __AUTO centerToFit int->int->float->float->unit */
-/* __AUTO centerToFitPaper int->int->int->unit */
-/* __AUTO stretch int->int->float->float->unit */
+/* __AUTO shiftContents int->string->float->float->unit */
+/* __AUTO shiftBoxes int->string->float->float->unit */
+/* __AUTO rotate int->string->int->unit */
+/* __AUTO rotateBy int->string->int->unit */
+/* __AUTO rotateContents int->string->float->unit */
+/* __AUTO upright int->string->unit */
+/* __AUTO hFlip int->string->unit */
+/* __AUTO vFlip int->string->unit */
+/* __AUTO crop int->string->float->float->float->float->unit */
+/* __AUTO removeCrop int->string->unit */
+/* __AUTO removeTrim int->string->unit */
+/* __AUTO removeArt int->string->unit */
+/* __AUTO removeBleed int->string->unit */
+/* __AUTO trimMarks int->string->unit */
+/* __AUTO showBoxes int->string->unit */
+/* __AUTO hardBox int->string->string->unit */
+/* __AUTO centerToFit int->string->float->float->unit */
+/* __AUTO centerToFitPaper int->string->int->unit */
+/* __AUTO stretch int->string->float->float->unit */
 
 /* CHAPTER 5. Compression */
 
@@ -1353,19 +832,54 @@ void cpdf_scaleContents(int pdf, int range, struct cpdf_position pos,
 
 /* CHAPTER 6. Bookmarks */
 
-/* __AUTO startGetBookmarkInfo int->int */
-/* __AUTO numberBookmarks unit->int */
-/* __AUTO getBookmarkLevel int->int */
-/* __AUTO getBookmarkPage int->int->int */
-/* __AUTO getBookmarkText int->string */
-/* __AUTO getBookmarkOpenStatus int->int */
-/* __AUTO endGetBookmarkInfo unit->unit */
-/* __AUTO startSetBookmarkInfo int->unit */
-/* __AUTO setBookmarkLevel int->int->unit */
-/* __AUTO setBookmarkPage int->int->int->unit */
-/* __AUTO setBookmarkOpenStatus int->int->unit */
-/* __AUTO setBookmarkText int->string->unit */
-/* __AUTO endSetBookmarkInfo int->unit */
+/* __AUTOSTATIC startGetBookmarkInfo int->unit */
+/* __AUTOSTATIC numberBookmarks unit->int */
+/* __AUTOSTATIC getBookmarkLevel int->int */
+/* __AUTOSTATIC getBookmarkPage int->int->int */
+/* __AUTOSTATIC getBookmarkText int->string */
+/* __AUTOSTATIC getBookmarkOpenStatus int->int */
+/* __AUTOSTATIC endGetBookmarkInfo unit->unit */
+/* __AUTOSTATIC startSetBookmarkInfo int->unit */
+/* __AUTOSTATIC setBookmarkLevel int->int->unit */
+/* __AUTOSTATIC setBookmarkPage int->int->int->unit */
+/* __AUTOSTATIC setBookmarkOpenStatus int->int->unit */
+/* __AUTOSTATIC setBookmarkText int->string->unit */
+/* __AUTOSTATIC endSetBookmarkInfo int->unit */
+
+struct cpdf_bookmark *cpdf_getBookmarks(int pdf, int *n) {
+  int prior = cpdf_lastError;
+  cpdf_startGetBookmarkInfo(pdf);
+  int count = cpdf_numberBookmarks();
+  struct cpdf_bookmark *bs = calloc(count > 0 ? count : 1, sizeof(*bs));
+  for (int i = 0; i < count; i++) {
+    bs[i].level = cpdf_getBookmarkLevel(i);
+    bs[i].page = cpdf_getBookmarkPage(pdf, i);
+    bs[i].text = copy_string(cpdf_getBookmarkText(i));
+    bs[i].open = cpdf_getBookmarkOpenStatus(i);
+  }
+  cpdf_endGetBookmarkInfo();
+  const struct packfield f[] = {
+      {offsetof(struct cpdf_bookmark, text), -1}};
+  bs = pack(bs, count, sizeof(*bs), f, 1);
+  if (FAILED_SINCE(prior)) {
+    free(bs);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return bs;
+}
+
+void cpdf_setBookmarks(int pdf, struct cpdf_bookmark *bs, int n) {
+  cpdf_startSetBookmarkInfo(n);
+  for (int i = 0; i < n; i++) {
+    cpdf_setBookmarkLevel(i, bs[i].level);
+    cpdf_setBookmarkPage(pdf, i, bs[i].page);
+    cpdf_setBookmarkOpenStatus(i, bs[i].open);
+    cpdf_setBookmarkText(i, bs[i].text);
+  }
+  cpdf_endSetBookmarkInfo(pdf);
+}
 /* __AUTO getBookmarksJSON int->int->int*->void* */
 /* __AUTO setBookmarksJSON int->void*->int->unit */
 void cpdf_tableOfContents(int pdf, char *font, double fontsize, char *title,
@@ -1387,14 +901,14 @@ void cpdf_tableOfContents(int pdf, char *font, double fontsize, char *title,
 
 /* CHAPTER 7. Presentations */
 
-void cpdf_presentation(int pdf, int range, char *transition, double duration,
+void cpdf_presentation(int pdf, char *range, char *transition, double duration,
                        int horizontal, int inward, int direction,
                        double effect_duration) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 8);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_string(transition);
   args[3] = caml_copy_double(duration);
   args[4] = Val_bool(horizontal);
@@ -1409,10 +923,10 @@ void cpdf_presentation(int pdf, int range, char *transition, double duration,
 
 /* CHAPTER 8. Logos, Watermarks and Stamps */
 
-/* __AUTO stampOn int->int->int->unit */
-/* __AUTO stampUnder int->int->int->unit */
+/* __AUTO stampOn int->int->string->unit */
+/* __AUTO stampUnder int->int->string->unit */
 
-void cpdf_stampExtended(int pdf, int pdf2, int range, int isover,
+void cpdf_stampExtended(int pdf, int pdf2, char *range, int isover,
                         int scale_stamp_to_fit, struct cpdf_position pos,
                         char *relative_to_box) {
   CAMLparam0();
@@ -1421,7 +935,7 @@ void cpdf_stampExtended(int pdf, int pdf2, int range, int isover,
   fn = *caml_named_value("stampExtended");
   args[0] = Val_int(pdf);
   args[1] = Val_int(pdf2);
-  args[2] = Val_int(range);
+  args[2] = caml_copy_string(range);
   args[3] = Val_int(isover);
   args[4] = Val_int(scale_stamp_to_fit);
   args[5] = caml_copy_double(pos.cpdf_coord1);
@@ -1447,7 +961,7 @@ int cpdf_combinePages(int under, int over, int scale_to_fit, int underneath) {
   CAMLreturnT(int, Int_val(pdf_v));
 }
 
-void cpdf_addText(int metrics, int pdf, int range, char *text,
+void cpdf_addText(int metrics, int pdf, char *range, char *text,
                   struct cpdf_position pos, double linespacing, int bates,
                   int bates_pad_to, char *font, double fontsize, double r,
                   double g, double b, int underneath, char *relative_to_box,
@@ -1461,7 +975,7 @@ void cpdf_addText(int metrics, int pdf, int range, char *text,
   fn = *caml_named_value("addText");
   args[0] = Val_bool(metrics);
   args[1] = Val_int(pdf);
-  args[2] = Val_int(range);
+  args[2] = caml_copy_string(range);
   args[3] = caml_copy_string(text);
   args[4] = Val_int(pos.cpdf_anchor);
   args[5] = caml_copy_double(pos.cpdf_coord1);
@@ -1490,7 +1004,7 @@ void cpdf_addText(int metrics, int pdf, int range, char *text,
   CAMLreturn0;
 }
 
-void cpdf_addRectangle(int pdf, int range, double w, double h,
+void cpdf_addRectangle(int pdf, char *range, double w, double h,
                        struct cpdf_position pos, double r, double g, double b,
                        int outline, double linewidth, double opacity,
                        char *relative_to_box, int underneath) {
@@ -1499,7 +1013,7 @@ void cpdf_addRectangle(int pdf, int range, double w, double h,
   CAMLlocalN(args, 15);
   fn = *caml_named_value("addRectangle");
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_double(w);
   args[3] = caml_copy_double(h);
   args[4] = Val_int(pos.cpdf_anchor);
@@ -1518,7 +1032,7 @@ void cpdf_addRectangle(int pdf, int range, double w, double h,
   CAMLreturn0;
 }
 
-void cpdf_addTextSimple(int pdf, int range, char *text,
+void cpdf_addTextSimple(int pdf, char *range, char *text,
                         struct cpdf_position pos, char *font,
                         double fontsize) {
   cpdf_addText(0,               /* Add text, rather than collecting metrics */
@@ -1541,10 +1055,10 @@ void cpdf_addTextSimple(int pdf, int range, char *text,
                0.0);            /* Line width */
 }
 
-/* __AUTO removeText int->int->int */
+/* __AUTO removeText int->string->unit */
 /* __AUTO textWidth string->string->int */
-/* __AUTO addContent string->int->int->int->unit */
-/* __AUTO stampAsXObject int->int->int->string */
+/* __AUTO addContent string->int->int->string->unit */
+/* __AUTO stampAsXObject int->string->int->string */
 
 /* CHAPTER 9. Multipage facilities */
 
@@ -1573,24 +1087,24 @@ void cpdf_impose(int pdf, double x, double y, int fit, int columns, int rtl,
 
 /* __AUTO twoUp int->unit */
 /* __AUTO twoUpStack int->unit */
-/* __AUTO chop int->int->int->int->int->int->int->unit */
-/* __AUTO chopH int->int->int->float->unit */
-/* __AUTO chopV int->int->int->float->unit */
-/* __AUTO padBefore int->int->unit */
-/* __AUTO padAfter int->int->unit */
+/* __AUTO chop int->string->int->int->int->int->int->unit */
+/* __AUTO chopH int->string->int->float->unit */
+/* __AUTO chopV int->string->int->float->unit */
+/* __AUTO padBefore int->string->unit */
+/* __AUTO padAfter int->string->unit */
 /* __AUTO padEvery int->int->unit */
 /* __AUTO padMultiple int->int->unit */
 /* __AUTO padMultipleBefore int->int->unit */
 
 /* CHAPTER 10. Annotations */
 
-void *cpdf_annotationsJSON(int pdf, int range, char *subtypes,
+void *cpdf_annotationsJSON(int pdf, char *range, char *subtypes,
                            char *subtypes_no, int *retlen) {
   CAMLparam0();
   CAMLlocal2(fn, bytestream);
   CAMLlocalN(args, 4);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_string(subtypes);
   args[3] = caml_copy_string(subtypes_no);
   fn = *caml_named_value("annotationsJSON");
@@ -1598,19 +1112,19 @@ void *cpdf_annotationsJSON(int pdf, int range, char *subtypes,
   updateLastError();
   CAMLreturnT(void *, copy_bytestream(bytestream, retlen, "annotationsJSON"));
 }
-/* __AUTO removeAnnotations int->int->string->string->unit */
+/* __AUTO removeAnnotations int->string->string->string->unit */
 /* __AUTO setAnnotationsJSON int->void*->int->unit */
-/* __AUTO flattenAnnotations int->int->string->string->unit */
-/* __AUTO copyAnnotations int->int->int->unit */
+/* __AUTO flattenAnnotations int->string->string->string->unit */
+/* __AUTO copyAnnotations int->int->string->unit */
 
-void cpdf_addRedactionAnnotation(int pdf, int range, double minx, double miny,
+void cpdf_addRedactionAnnotation(int pdf, char *range, double minx, double miny,
                                  double maxx, double maxy, char *overlay,
                                  char *font, double fontsize) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 9);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_double(minx);
   args[3] = caml_copy_double(miny);
   args[4] = caml_copy_double(maxx);
@@ -1631,9 +1145,25 @@ void cpdf_addRedactionAnnotation(int pdf, int range, double minx, double miny,
 /* __AUTO id1 int->string */
 /* __AUTO id2 int->string */
 /* __AUTO hasAcroForm int->int */
-/* __AUTO startGetSubformats int->int */
-/* __AUTO getSubformat int->string */
-/* __AUTO endGetSubformats unit->unit */
+/* __AUTOSTATIC startGetSubformats int->int */
+/* __AUTOSTATIC getSubformat int->string */
+/* __AUTOSTATIC endGetSubformats unit->unit */
+
+char **cpdf_getSubformats(int pdf, int *n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetSubformats(pdf);
+  char **ss = calloc(count > 0 ? count : 1, sizeof(char *));
+  for (int i = 0; i < count; i++) ss[i] = copy_string(cpdf_getSubformat(i));
+  cpdf_endGetSubformats();
+  ss = pack_strings(ss, count);
+  if (FAILED_SINCE(prior)) {
+    free(ss);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return ss;
+}
 /* __AUTO getVersion int->int */
 /* __AUTO getMajorVersion int->int */
 /* __AUTO getTitle int->string */
@@ -1727,11 +1257,11 @@ char *cpdf_dateStringOfComponents(int year, int month, int day, int hour,
 /* __AUTO getTrimBox int->int->float*->float*->float*->float*->unit */
 /* __AUTO getArtBox int->int->float*->float*->float*->float*->unit */
 /* __AUTO getBleedBox int->int->float*->float*->float*->float*->unit */
-/* __AUTO setMediabox int->int->float->float->float->float->unit */
-/* __AUTO setCropBox int->int->float->float->float->float->unit */
-/* __AUTO setTrimBox int->int->float->float->float->float->unit */
-/* __AUTO setArtBox int->int->float->float->float->float->unit */
-/* __AUTO setBleedBox int->int->float->float->float->float->unit */
+/* __AUTO setMediabox int->string->float->float->float->float->unit */
+/* __AUTO setCropBox int->string->float->float->float->float->unit */
+/* __AUTO setTrimBox int->string->float->float->float->float->unit */
+/* __AUTO setArtBox int->string->float->float->float->float->unit */
+/* __AUTO setBleedBox int->string->float->float->float->float->unit */
 /* __AUTO pageInfoJSON int->int*->void* */
 /* __AUTO markTrapped int->unit */
 /* __AUTO markUntrapped int->unit */
@@ -1763,14 +1293,39 @@ char *cpdf_dateStringOfComponents(int year, int month, int day, int hour,
 /* __AUTO removeMetadata int->unit */
 /* __AUTO createMetadata int->unit */
 /* __AUTO setMetadataDate int->string->unit */
-/* __AUTO addPageLabels int->int->string->int->int->int->unit */
+/* __AUTO addPageLabels int->int->string->int->string->int->unit */
 /* __AUTO removePageLabels int->unit */
-/* __AUTO startGetPageLabels int->int */
-/* __AUTO endGetPageLabels unit->unit */
-/* __AUTO getPageLabelOffset int->int */
-/* __AUTO getPageLabelStyle int->int */
-/* __AUTO getPageLabelRange int->int */
-/* __AUTO getPageLabelPrefix int->string */
+/* __AUTOSTATIC startGetPageLabels int->int */
+/* __AUTOSTATIC endGetPageLabels unit->unit */
+/* __AUTOSTATIC getPageLabelOffset int->int */
+/* __AUTOSTATIC getPageLabelStyle int->int */
+/* __AUTOSTATIC getPageLabelRange int->int */
+/* __AUTOSTATIC getPageLabelPrefix int->string */
+
+struct cpdf_pageLabel *cpdf_getPageLabels(int pdf, int *n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetPageLabels(pdf);
+  struct cpdf_pageLabel *ls = calloc(count > 0 ? count : 1, sizeof(*ls));
+  for (int i = 0; i < count; i++) {
+    ls[i].style = cpdf_getPageLabelStyle(i);
+    ls[i].prefix = copy_string(cpdf_getPageLabelPrefix(i));
+    /* NB the OCaml getPageLabelOffset gives the start page, and
+     * getPageLabelRange the start value. */
+    ls[i].startpage = cpdf_getPageLabelOffset(i);
+    ls[i].startvalue = cpdf_getPageLabelRange(i);
+  }
+  cpdf_endGetPageLabels();
+  const struct packfield f[] = {
+      {offsetof(struct cpdf_pageLabel, prefix), -1}};
+  ls = pack(ls, count, sizeof(*ls), f, 1);
+  if (FAILED_SINCE(prior)) {
+    free(ls);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return ls;
+}
 /* __AUTO getPageLabelStringForPage int->int->string */
 /* __AUTO compositionJSON int->int->int*->void* */
 /* __AUTO setLanguage int->string->unit */
@@ -1816,13 +1371,43 @@ void cpdf_attachFileToPageFromMemory(void *data, int length, char *filename,
 }
 
 /* __AUTO removeAttachedFiles int->unit */
-/* __AUTO startGetAttachments int->unit */
-/* __AUTO numberGetAttachments unit->int */
-/* __AUTO getAttachmentName int->string */
-/* __AUTO getAttachmentPage int->int */
-/* __AUTO getAttachmentData int->int*->void* */
-/* __AUTO getAttachmentDescription int->string */
-/* __AUTO getAttachmentRelationship int->string */
+/* __AUTOSTATIC startGetAttachments int->unit */
+/* __AUTOSTATIC numberGetAttachments unit->int */
+/* __AUTOSTATIC getAttachmentName int->string */
+/* __AUTOSTATIC getAttachmentPage int->int */
+/* __AUTOSTATIC getAttachmentData int->int*->void* */
+/* __AUTOSTATIC getAttachmentDescription int->string */
+/* __AUTOSTATIC getAttachmentRelationship int->string */
+/* __AUTOSTATIC endGetAttachments unit->unit */
+
+struct cpdf_attachment *cpdf_getAttachments(int pdf, int *n) {
+  int prior = cpdf_lastError;
+  cpdf_startGetAttachments(pdf);
+  int count = cpdf_numberGetAttachments();
+  struct cpdf_attachment *as = calloc(count > 0 ? count : 1, sizeof(*as));
+  for (int i = 0; i < count; i++) {
+    as[i].name = copy_string(cpdf_getAttachmentName(i));
+    as[i].page = cpdf_getAttachmentPage(i);
+    as[i].description = copy_string(cpdf_getAttachmentDescription(i));
+    as[i].relationship = copy_string(cpdf_getAttachmentRelationship(i));
+    as[i].data = cpdf_getAttachmentData(i, &as[i].length);
+  }
+  cpdf_endGetAttachments();
+  const struct packfield f[] = {
+      {offsetof(struct cpdf_attachment, name), -1},
+      {offsetof(struct cpdf_attachment, description), -1},
+      {offsetof(struct cpdf_attachment, relationship), -1},
+      {offsetof(struct cpdf_attachment, data),
+       offsetof(struct cpdf_attachment, length)}};
+  as = pack(as, count, sizeof(*as), f, 4);
+  if (FAILED_SINCE(prior)) {
+    free(as);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return as;
+}
 
 void cpdf_attachFileExtended(char *filename, int pdf, int pagenumber,
                              char *relationship, char *description) {
@@ -1839,38 +1424,88 @@ void cpdf_attachFileExtended(char *filename, int pdf, int pagenumber,
   updateLastError();
   CAMLreturn0;
 }
-/* __AUTO endGetAttachments unit->unit */
 
 /* CHAPTER 13. Images */
 
-/* __AUTO startGetImages int->int->int */
-/* __AUTO getImageObjNum int->int */
-/* __AUTO getImagePages int->string */
-/* __AUTO getImageName int->string */
-/* __AUTO getImageWidth int->int */
-/* __AUTO getImageHeight int->int */
-/* __AUTO getImageSize int->int */
-/* __AUTO getImageBPC int->int */
-/* __AUTO getImageColSpace int->string */
-/* __AUTO getImageFilter int->string */
-/* __AUTO endGetImages unit->unit */
-int cpdf_startGetImageResolution(int pdf, double res, int inline_images) {
-  CAMLparam0();
-  CAMLlocal2(fn, result_v);
-  fn = *caml_named_value("startGetImageResolution");
-  result_v = caml_callback3(fn, Val_int(pdf), caml_copy_double(res),
-                            Val_bool(inline_images));
-  updateLastError();
-  CAMLreturnT(int, Int_val(result_v));
+/* __AUTOSTATIC startGetImages int->int->int */
+/* __AUTOSTATIC getImageObjNum int->int */
+/* __AUTOSTATIC getImagePages int->string */
+/* __AUTOSTATIC getImageName int->string */
+/* __AUTOSTATIC getImageWidth int->int */
+/* __AUTOSTATIC getImageHeight int->int */
+/* __AUTOSTATIC getImageSize int->int */
+/* __AUTOSTATIC getImageBPC int->int */
+/* __AUTOSTATIC getImageColSpace int->string */
+/* __AUTOSTATIC getImageFilter int->string */
+/* __AUTOSTATIC endGetImages unit->unit */
+
+struct cpdf_image *cpdf_getImages(int pdf, int inline_images, int *n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetImages(pdf, inline_images);
+  struct cpdf_image *is = calloc(count > 0 ? count : 1, sizeof(*is));
+  for (int i = 0; i < count; i++) {
+    is[i].objnum = cpdf_getImageObjNum(i);
+    is[i].pages = copy_string(cpdf_getImagePages(i));
+    is[i].name = copy_string(cpdf_getImageName(i));
+    is[i].width = cpdf_getImageWidth(i);
+    is[i].height = cpdf_getImageHeight(i);
+    is[i].size = cpdf_getImageSize(i);
+    is[i].bpc = cpdf_getImageBPC(i);
+    is[i].colspace = copy_string(cpdf_getImageColSpace(i));
+    is[i].filter = copy_string(cpdf_getImageFilter(i));
+  }
+  cpdf_endGetImages();
+  const struct packfield f[] = {{offsetof(struct cpdf_image, pages), -1},
+                                {offsetof(struct cpdf_image, name), -1},
+                                {offsetof(struct cpdf_image, colspace), -1},
+                                {offsetof(struct cpdf_image, filter), -1}};
+  is = pack(is, count, sizeof(*is), f, 4);
+  if (FAILED_SINCE(prior)) {
+    free(is);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return is;
 }
-/* __AUTO getImageResolutionPageNumber int->int */
-/* __AUTO getImageResolutionImageName int->string */
-/* __AUTO getImageResolutionXPixels int->int */
-/* __AUTO getImageResolutionYPixels int->int */
-/* __AUTO getImageResolutionXRes int->float */
-/* __AUTO getImageResolutionYRes int->float */
-/* __AUTO getImageResolutionObjNum int->int */
-/* __AUTO endGetImageResolution unit->unit */
+
+/* __AUTOSTATIC startGetImageResolution int->float->int->int */
+/* __AUTOSTATIC getImageResolutionPageNumber int->int */
+/* __AUTOSTATIC getImageResolutionImageName int->string */
+/* __AUTOSTATIC getImageResolutionXPixels int->int */
+/* __AUTOSTATIC getImageResolutionYPixels int->int */
+/* __AUTOSTATIC getImageResolutionXRes int->float */
+/* __AUTOSTATIC getImageResolutionYRes int->float */
+/* __AUTOSTATIC getImageResolutionObjNum int->int */
+/* __AUTOSTATIC endGetImageResolution unit->unit */
+
+struct cpdf_imageResolution *cpdf_getImageResolution(int pdf, double min_res,
+                                                     int inline_images,
+                                                     int *n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetImageResolution(pdf, min_res, inline_images);
+  struct cpdf_imageResolution *rs = calloc(count > 0 ? count : 1, sizeof(*rs));
+  for (int i = 0; i < count; i++) {
+    rs[i].page = cpdf_getImageResolutionPageNumber(i);
+    rs[i].name = copy_string(cpdf_getImageResolutionImageName(i));
+    rs[i].xpixels = cpdf_getImageResolutionXPixels(i);
+    rs[i].ypixels = cpdf_getImageResolutionYPixels(i);
+    rs[i].xres = cpdf_getImageResolutionXRes(i);
+    rs[i].yres = cpdf_getImageResolutionYRes(i);
+    rs[i].objnum = cpdf_getImageResolutionObjNum(i);
+  }
+  cpdf_endGetImageResolution();
+  const struct packfield f[] = {
+      {offsetof(struct cpdf_imageResolution, name), -1}};
+  rs = pack(rs, count, sizeof(*rs), f, 1);
+  if (FAILED_SINCE(prior)) {
+    free(rs);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return rs;
+}
 void *cpdf_imageResolutionJSON(int pdf, int *retlen, double res,
                                int inline_images) {
   CAMLparam0();
@@ -1883,13 +1518,13 @@ void *cpdf_imageResolutionJSON(int pdf, int *retlen, double res,
               copy_bytestream(bytestream, retlen, "imageResolutionJSON"));
 }
 /* __AUTO imagesJSON int->int->int*->void* */
-void cpdf_extractImages(int pdf, int range, char *spec, int merge_masks,
+void cpdf_extractImages(int pdf, char *range, char *spec, int merge_masks,
                         int inline_images) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 5);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_string(spec);
   args[3] = Val_bool(merge_masks);
   args[4] = Val_bool(inline_images);
@@ -1914,7 +1549,7 @@ void cpdf_extractSingleImage(int pdf, int objnum, char *filename,
   CAMLreturn0;
 }
 
-void cpdf_processImages(int pdf, int range, double jpeg_quality,
+void cpdf_processImages(int pdf, char *range, double jpeg_quality,
                         double jpeg_quality_lossless,
                         double jpeg2000_quality_lossless,
                         char *onebppmethod, double dpi_threshold,
@@ -1924,7 +1559,7 @@ void cpdf_processImages(int pdf, int range, double jpeg_quality,
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 11);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_double(jpeg_quality);
   args[3] = caml_copy_double(jpeg_quality_lossless);
   args[4] = caml_copy_double(jpeg2000_quality_lossless);
@@ -1940,12 +1575,12 @@ void cpdf_processImages(int pdf, int range, double jpeg_quality,
   CAMLreturn0;
 }
 
-void cpdf_rasterize(int pdf, int range, char *device, double resolution) {
+void cpdf_rasterize(int pdf, char *range, char *device, double resolution) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 4);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_string(device);
   args[3] = caml_copy_double(resolution);
   fn = *caml_named_value("rasterize");
@@ -1954,13 +1589,13 @@ void cpdf_rasterize(int pdf, int range, char *device, double resolution) {
   CAMLreturn0;
 }
 
-void cpdf_outputImages(int pdf, int range, char *spec, char *device,
+void cpdf_outputImages(int pdf, char *range, char *spec, char *device,
                        double resolution) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 5);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_string(spec);
   args[3] = caml_copy_string(device);
   args[4] = caml_copy_double(resolution);
@@ -1972,16 +1607,41 @@ void cpdf_outputImages(int pdf, int range, char *spec, char *device,
 
 /* CHAPTER 14. Fonts */
 
-/* __AUTO startGetFontInfo int->unit */
-/* __AUTO numberFonts unit->int */
-/* __AUTO getFontPage int->int */
-/* __AUTO getFontName int->string */
-/* __AUTO getFontType int->string */
-/* __AUTO getFontEncoding int->string */
-/* __AUTO endGetFontInfo unit->unit */
+/* __AUTOSTATIC startGetFontInfo int->unit */
+/* __AUTOSTATIC numberFonts unit->int */
+/* __AUTOSTATIC getFontPage int->int */
+/* __AUTOSTATIC getFontName int->string */
+/* __AUTOSTATIC getFontType int->string */
+/* __AUTOSTATIC getFontEncoding int->string */
+/* __AUTOSTATIC endGetFontInfo unit->unit */
+
+struct cpdf_font *cpdf_getFonts(int pdf, int *n) {
+  int prior = cpdf_lastError;
+  cpdf_startGetFontInfo(pdf);
+  int count = cpdf_numberFonts();
+  struct cpdf_font *fs = calloc(count > 0 ? count : 1, sizeof(*fs));
+  for (int i = 0; i < count; i++) {
+    fs[i].page = cpdf_getFontPage(i);
+    fs[i].name = copy_string(cpdf_getFontName(i));
+    fs[i].type = copy_string(cpdf_getFontType(i));
+    fs[i].encoding = copy_string(cpdf_getFontEncoding(i));
+  }
+  cpdf_endGetFontInfo();
+  const struct packfield f[] = {{offsetof(struct cpdf_font, name), -1},
+                                {offsetof(struct cpdf_font, type), -1},
+                                {offsetof(struct cpdf_font, encoding), -1}};
+  fs = pack(fs, count, sizeof(*fs), f, 3);
+  if (FAILED_SINCE(prior)) {
+    free(fs);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return fs;
+}
 /* __AUTO fontsJSON int->int*->void* */
 /* __AUTO removeFonts int->unit */
-/* __AUTO copyFont int->int->int->int->string->unit */
+/* __AUTO copyFont int->int->string->int->string->unit */
 
 /* CHAPTER 15. PDF and JSON */
 
@@ -2043,13 +1703,29 @@ int cpdf_fromJSONMemory(void *data, int len) {
   CAMLreturnT(int, Int_val(pdf_v));
 }
 
-/* __AUTO pageContentJSON int->int->int*->void* */
+/* __AUTO pageContentJSON int->string->int*->void* */
 
 /* CHAPTER 16. Optional Content Groups */
 
-/* __AUTO startGetOCGList int->int */
-/* __AUTO OCGListEntry int->string */
-/* __AUTO endGetOCGList unit->unit */
+/* __AUTOSTATIC startGetOCGList int->int */
+/* __AUTOSTATIC OCGListEntry int->string */
+/* __AUTOSTATIC endGetOCGList unit->unit */
+
+char **cpdf_getOCGList(int pdf, int *n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetOCGList(pdf);
+  char **ss = calloc(count > 0 ? count : 1, sizeof(char *));
+  for (int i = 0; i < count; i++) ss[i] = copy_string(cpdf_OCGListEntry(i));
+  cpdf_endGetOCGList();
+  ss = pack_strings(ss, count);
+  if (FAILED_SINCE(prior)) {
+    free(ss);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return ss;
+}
 /* __AUTO OCGCoalesce int->int */
 /* __AUTO OCGRename int->string->string->unit */
 /* __AUTO OCGOrderAll int->unit */
@@ -2180,14 +1856,37 @@ int cpdf_blankDocumentPDFUA(int subformat, char *title, int papersize,
   CAMLreturnT(int, Int_val(pdf_v));
 }
 
-/* __AUTO portfolioAddFile string->string->string->unit */
-/* __AUTO portfolio int->unit */
+static value string_array(char **strings, int n) {
+  CAMLparam0();
+  CAMLlocal2(arr, s);
+  arr = caml_alloc(n, 0);
+  for (int i = 0; i < n; i++) {
+    s = caml_copy_string(strings == NULL ? "" : strings[i]);
+    Store_field(arr, i, s);
+  }
+  CAMLreturn(arr);
+}
+
+void cpdf_portfolio(int pdf, char **filenames, char **relationships,
+                    char **descriptions, int n) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 4);
+  args[0] = Val_int(pdf);
+  args[1] = string_array(filenames, n);
+  args[2] = string_array(relationships, n);
+  args[3] = string_array(descriptions, n);
+  fn = *caml_named_value("portfolio");
+  unit = caml_callbackN(fn, 4, args);
+  updateLastError();
+  CAMLreturn0;
+}
 
 /* CHAPTER 18. Drawing on PDFs */
 
 /* __AUTO drawBegin unit->unit */
-/* __AUTO drawEnd int->int->unit */
-/* __AUTO drawEndExtended int->int->int->int->string->unit */
+/* __AUTO drawEnd int->string->unit */
+/* __AUTO drawEndExtended int->string->int->int->string->unit */
 /* __AUTO drawRect float->float->float->float->unit */
 /* __AUTO drawTo float->float->unit */
 /* __AUTO drawLine float->float->unit */
@@ -2274,12 +1973,12 @@ int cpdf_drawPNGMemory(char *name, void *data, int len) {
 
 /* CHAPTER 19. Miscellaneous */
 
-/* __AUTO draft int->int->int->unit */
-/* __AUTO removeAllText int->int->unit */
-/* __AUTO blackText int->int->unit */
-/* __AUTO blackLines int->int->unit */
-/* __AUTO blackFills int->int->unit */
-/* __AUTO thinLines int->int->float->unit */
+/* __AUTO draft int->string->int->unit */
+/* __AUTO removeAllText int->string->unit */
+/* __AUTO blackText int->string->unit */
+/* __AUTO blackLines int->string->unit */
+/* __AUTO blackFills int->string->unit */
+/* __AUTO thinLines int->string->float->unit */
 /* __AUTO copyId int->int->unit */
 /* __AUTO removeId int->unit */
 /* __AUTO setVersion int->int->unit */
@@ -2312,7 +2011,7 @@ void *cpdf_getDictEntries(int pdf, char *key, int *retlen) {
   CAMLreturnT(void *, memory);
 }
 
-/* __AUTO removeClipping int->int->unit */
+/* __AUTO removeClipping int->string->unit */
 /* __AUTO removeJavaScript int->unit */
 /* __AUTO containsJavaScript int->int */
 /* __AUTO removeArticleThreads int->unit */
@@ -2325,7 +2024,7 @@ void *cpdf_getDictEntries(int pdf, char *key, int *retlen) {
 /* __AUTO removeThumbnails int->unit */
 /* __AUTO removePageComments int->unit */
 /* __AUTO sanitize int->unit */
-/* __AUTO removeMarkedContent int->int->unit */
+/* __AUTO removeMarkedContent int->string->unit */
 /* __AUTO getObjJSON int->string->int*->void* */
 /* __AUTO replaceObj int->string->string->unit */
 /* __AUTO removeObj int->string->unit */
@@ -2410,8 +2109,8 @@ void cpdf_redactSetAppearance(int show, double r, double g, double b,
 /* __AUTO redactSetInvert int->unit */
 /* __AUTO redactSetApplyAppearance int->unit */
 /* __AUTO redactSetSanitize int->unit */
-/* __AUTO redactPages int->int->unit */
-/* __AUTO redactShape int->int->string->unit */
-/* __AUTO redactApply int->int->unit */
-/* __AUTO redactApplyType int->int->string->unit */
-/* __AUTO showBoundingBoxes int->int->unit */
+/* __AUTO redactPages int->string->unit */
+/* __AUTO redactShape int->string->string->unit */
+/* __AUTO redactApply int->string->unit */
+/* __AUTO redactApplyType int->string->string->unit */
+/* __AUTO showBoundingBoxes int->string->unit */

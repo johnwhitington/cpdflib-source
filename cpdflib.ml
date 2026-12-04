@@ -132,108 +132,11 @@ let _ = Callback.register "cmOfPt" cmOfPt
 let _ = Callback.register "mmOfPt" mmOfPt
 let _ = Callback.register "inOfPt" inOfPt
 
-type range = int
+(* A range is a page specification such as "1-3,end", interpreted with respect
+   to a given PDF. *)
+type range = string
 
-let ranges = null_hash ()
-
-let rangekey = ref 0
-
-let new_range arr =
-  incr rangekey;
-  Hashtbl.add ranges !rangekey arr;
-  !rangekey
-
-let lookup_range i =
-  Hashtbl.find ranges i
-
-let blankrange () =
-  try new_range (Array.make 0 0) with e -> handle_error "blankrange" e; err_int
-
-let writerange r p n =
-  try Array.set (lookup_range r) p n with e -> handle_error "writerange" e; err_unit
-
-let makerange len =
-  try new_range (Array.make len 0) with e -> handle_error "makerange" e; err_int
-
-let lengthrange r =
-  try Array.length (lookup_range r) with e -> handle_error "lengthrange" e; err_int
-
-let readrange r p =
-  try (lookup_range r).(p) with e -> handle_error "readrange" e; err_int
-
-let addtorange r p =
-  try
-    let old = lookup_range r in
-      let len = Array.length old in
-        let arr = Array.make (len + 1) 0 in
-          Array.blit old 0 arr 0 len;
-          arr.(len) <- p;
-          new_range arr
-  with
-    e -> handle_error "addtorange" e; err_int
-
-let deleterange r =
-  try Hashtbl.remove ranges r with e -> handle_error "deleterange" e; err_unit
-
-let _ = Callback.register "blankRange" blankrange
-let _ = Callback.register "rangeLength" lengthrange
-let _ = Callback.register "rangeGet" readrange
-let _ = Callback.register "rangeAdd" addtorange
-let _ = Callback.register "deleteRange" deleterange
- 
 type pdfdoc = Pdf.t
-
-type range_arr = int array
-
-let range f t =
-  let l =
-    if f < t then ilist f t else rev (ilist f t)
-  in
-    Array.of_list l
-
-let even r =
-  Array.of_list (keep even (Array.to_list r))
-  
-let odd r =
-  Array.of_list (keep odd (Array.to_list r))
-
-let union r r' =
-  Array.of_list (setify (Array.to_list r @ Array.to_list r'))
-
-let difference r r' =
-  Array.of_list (setminus_preserving_order (Array.to_list r) (Array.to_list r'))
-
-let removeDuplicates r =
-  Array.of_list (setify_preserving_order (Array.to_list r))
-
-let range a b =
-  try new_range (range a b) with e -> handle_error "range" e; err_int
-
-let even r =
-  try new_range (even (lookup_range r)) with e -> handle_error "even" e; err_int
-
-let odd r =
-  try new_range (odd (lookup_range r)) with e -> handle_error "odd" e; err_int
-
-let union a b =
-  try new_range (union (lookup_range a) (lookup_range b)) with e -> handle_error "union" e; err_int
-
-let difference a b =
-  try new_range (difference (lookup_range a) (lookup_range b)) with e -> handle_error "difference" e; err_int
-
-let removeDuplicates r =
-  try new_range (removeDuplicates (lookup_range r)) with e -> handle_error "removeDuplicated" e; err_int
-
-let isInRange r i =
-  try mem i (Array.to_list (lookup_range r)) with e -> handle_error "isInRange" e; err_bool
-
-let _ = Callback.register "range" range
-let _ = Callback.register "even" even
-let _ = Callback.register "odd" odd
-let _ = Callback.register "rangeUnion" union
-let _ = Callback.register "difference" difference
-let _ = Callback.register "removeDuplicates" removeDuplicates
-let _ = Callback.register "isInRange" isInRange
 
 type pdf = int
 
@@ -337,20 +240,20 @@ let _ = Callback.register "endEnumeratePDFs" endEnumeratePDFs
 let _ = Callback.register "deletePdf" deletePdf
 let _ = Callback.register "replacePdf" replacePdf
 
-let parsePagespec pdf str =
-  try
-    new_range (Array.of_list (Cpdfpagespec.parse_pagespec (lookup_pdf pdf) str))
-  with
-    e -> handle_error "parsePagespec" e; err_int
+(* The pages of a PDF described by a page specification. *)
+let lookup_range pdf range =
+  Cpdfpagespec.parse_pagespec (lookup_pdf pdf) range
 
-let stringOfPagespec pdf range =
-  try
-    Cpdfpagespec.string_of_pagespec (lookup_pdf pdf) (Array.to_list (lookup_range range))
-  with
-    e -> handle_error "stringOfPagespec" e; err_string
+let parsePagespec pdf range =
+  try Array.of_list (lookup_range pdf range) with
+    e -> handle_error "parsePagespec" e; [||]
+
+let validatePagespec range =
+  try ignore (Cpdfpagespec.parse_pagespec_without_pdf range); true with
+    _ -> false
 
 let _ = Callback.register "parsePagespec" parsePagespec
-let _ = Callback.register "stringOfPagespec" stringOfPagespec
+let _ = Callback.register "validatePagespec" validatePagespec
 
 (* Read a file, no attempt at decryption, unless it's the blank user password. *)
 let fromFile filename userpw =
@@ -470,14 +373,6 @@ let pagesFastMemory password rawbytes =
       r
   with
     e -> handle_error "pagesfast" e; err_int
-
-(* The full range with all pages. *)
-let all pdf =
-  Array.of_list (ilist 1 (pages pdf))
-
-let all i =
-  try new_range (all i) with
-    e -> handle_error "all" e; err_int
 
 let isEncrypted i =
   try Pdfcrypt.is_encrypted (lookup_pdf i) with
@@ -660,7 +555,6 @@ let _ = Callback.register "toFileMemoryEncryptedExt" toFileMemoryEncryptedExt
 let _ = Callback.register "pages" pages
 let _ = Callback.register "pagesFast" pagesFast
 let _ = Callback.register "pagesFastMemory" pagesFastMemory
-let _ = Callback.register "all" all
 let _ = Callback.register "isEncrypted" isEncrypted
 let _ = Callback.register "toFileEncrypted" toFileEncrypted
 let _ = Callback.register "toFileEncryptedExt" toFileEncryptedExt
@@ -763,13 +657,13 @@ let mergeSame pdfs retain_numbering remove_duplicate_fonts ranges =
             retain_numbering
             remove_duplicate_fonts
             (Array.map string_of_int pdfs)
-            (map (fun x -> Array.to_list (lookup_range x)) (Array.to_list ranges)))
+            (List.map2 lookup_range (Array.to_list pdfs) (Array.to_list ranges)))
   with
     e -> handle_error "mergeSame" e; err_int
 
 let selectPages pdf range =
   try
-    new_pdf (Pdfpage.pdf_of_pages ~retain_numbering:true (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+    new_pdf (Pdfpage.pdf_of_pages ~retain_numbering:true (lookup_pdf pdf) (lookup_range pdf range))
   with
     e -> handle_error "selectPages" e; err_int
 
@@ -816,14 +710,14 @@ let update_pdf (copyfrom : Pdf.t) (copyto : Pdf.t) =
 let scalePages i range sx sy =
   try
     let sxsylist = many (sx, sy) (pages i) in
-      update_pdf (Cpdfpage.scale_pdf ~fast:!fast sxsylist (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+      update_pdf (Cpdfpage.scale_pdf ~fast:!fast sxsylist (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "scalePages" e; err_unit
 
 let scaleToFit i range w h scale =
   try
     let whlist = many (w, h) (pages i) in
-      update_pdf (Cpdfpage.scale_to_fit_pdf ~fast:!fast (Cpdfposition.BottomLeft (0., 0.)) scale whlist () (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+      update_pdf (Cpdfpage.scale_to_fit_pdf ~fast:!fast (Cpdfposition.BottomLeft (0., 0.)) scale whlist () (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "scaleToFit" e; err_unit
 
@@ -856,94 +750,94 @@ let scaleToFitPaper i range papersize scale =
   try
     let w, h = points_of_papersize (papersize_of_int papersize) in
     let whlist = many (w, h) (pages i) in
-      update_pdf (Cpdfpage.scale_to_fit_pdf (Cpdfposition.BottomLeft (0., 0.)) scale whlist () (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+      update_pdf (Cpdfpage.scale_to_fit_pdf (Cpdfposition.BottomLeft (0., 0.)) scale whlist () (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "scaleToFitPaper" e; err_unit
 
 let shiftContents i range dx dy =
   try
     let dxdylist = many (dx, dy) (pages i) in
-    update_pdf (Cpdfpage.shift_pdf ~fast:!fast dxdylist (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.shift_pdf ~fast:!fast dxdylist (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "shiftContents" e; err_unit
 
 let shiftBoxes i range dx dy =
   try
     let dxdylist = many (dx, dy) (pages i) in
-    update_pdf (Cpdfpage.shift_boxes dxdylist (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.shift_boxes dxdylist (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "shiftBoxes" e; err_unit
 
 let scaleContents pdf range pos f1 f2 factor =
   try
-    update_pdf (Cpdfpage.scale_contents ~fast:!fast (read_position f1 f2 pos) factor (lookup_pdf pdf) (Array.to_list (lookup_range range))) (lookup_pdf pdf)
+    update_pdf (Cpdfpage.scale_contents ~fast:!fast (read_position f1 f2 pos) factor (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "scaleContents" e; err_unit
 
 let rotate i range angle =
   try
-    update_pdf (Cpdfpage.rotate_pdf angle (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.rotate_pdf angle (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "rotate" e; err_unit
 
 let rotateBy i range angle =
   try
-    update_pdf (Cpdfpage.rotate_pdf_by angle (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.rotate_pdf_by angle (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "rotateBy" e; err_unit
 
 let rotateContents i range angle =
   try
-    update_pdf (Cpdfpage.rotate_contents ~fast:!fast angle (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.rotate_contents ~fast:!fast angle (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "rotateContents" e; err_unit
 
 let upright i range =
   try
-    update_pdf (Cpdfpage.upright ~fast:!fast (Array.to_list (lookup_range range)) (lookup_pdf i)) (lookup_pdf i)
+    update_pdf (Cpdfpage.upright ~fast:!fast (lookup_range i range) (lookup_pdf i)) (lookup_pdf i)
   with
     e -> handle_error "upright" e; err_unit
 
 let hFlip i range =
   try
-    update_pdf (Cpdfpage.hflip_pdf ~fast:!fast (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.hflip_pdf ~fast:!fast (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "hFlip" e; err_unit
 
 let vFlip i range =
   try
-    update_pdf (Cpdfpage.vflip_pdf ~fast:!fast (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.vflip_pdf ~fast:!fast (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "vFlip" e; err_unit
 
 let crop i range x y w h =
   try
     let xywhlist = many (x, y, w, h) (pages i) in
-    update_pdf (Cpdfpage.crop_pdf xywhlist (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.crop_pdf xywhlist (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "crop" e; err_unit
 
 let removeCrop i range =
   try
-    update_pdf (Cpdfpage.remove_cropping_pdf (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.remove_cropping_pdf (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "removeCrop" e; err_unit
 
 let removeTrim i range =
   try
-    update_pdf (Cpdfpage.remove_trim_pdf (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.remove_trim_pdf (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "removeTrim" e; err_unit
 
 let removeArt i range =
   try
-    update_pdf (Cpdfpage.remove_art_pdf (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.remove_art_pdf (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "removeArt" e; err_unit
 
 let removeBleed i range =
   try
-    update_pdf (Cpdfpage.remove_bleed_pdf (lookup_pdf i) (Array.to_list (lookup_range range))) (lookup_pdf i)
+    update_pdf (Cpdfpage.remove_bleed_pdf (lookup_pdf i) (lookup_range i range)) (lookup_pdf i)
   with
     e -> handle_error "removeBleed" e; err_unit
 
@@ -951,7 +845,7 @@ let setMediabox i range minx maxx miny maxy =
   try
     let lst = many (minx, miny, maxx -. minx, maxy -. miny) (pages i) in
     update_pdf
-      (Cpdfpage.set_mediabox lst (lookup_pdf i) (Array.to_list (lookup_range range))) 
+      (Cpdfpage.set_mediabox lst (lookup_pdf i) (lookup_range i range)) 
       (lookup_pdf i)
   with
     e -> handle_error "setMediaBox" e; err_unit
@@ -959,7 +853,7 @@ let setMediabox i range minx maxx miny maxy =
 let trimMarks i range =
   try
     update_pdf
-      (Cpdfpage.trim_marks (lookup_pdf i) (Array.to_list (lookup_range range)))
+      (Cpdfpage.trim_marks (lookup_pdf i) (lookup_range i range))
       (lookup_pdf i)
   with
     e -> handle_error "trimMarks" e; err_unit
@@ -967,7 +861,7 @@ let trimMarks i range =
 let showBoxes i range =
   try
     update_pdf
-      (Cpdfpage.show_boxes (lookup_pdf i) (Array.to_list (lookup_range range)))
+      (Cpdfpage.show_boxes (lookup_pdf i) (lookup_range i range))
       (lookup_pdf i)
   with
     e -> handle_error "showBoxes" e; err_unit
@@ -975,7 +869,7 @@ let showBoxes i range =
 let hardBox i range box =
   try
     update_pdf
-      (Cpdfpage.hard_box (lookup_pdf i) (Array.to_list (lookup_range range)) box false !fast)
+      (Cpdfpage.hard_box (lookup_pdf i) (lookup_range i range) box false !fast)
       (lookup_pdf i)
   with
     e -> handle_error "hardBox" e; err_unit
@@ -1005,7 +899,7 @@ let _ = Callback.register "hardBox" hardBox
 let centerToFit pdf range w h =
   try
     update_pdf
-      (Cpdfpage.center_to_fit (many (w, h) (pages pdf)) (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+      (Cpdfpage.center_to_fit (many (w, h) (pages pdf)) (lookup_pdf pdf) (lookup_range pdf range))
       (lookup_pdf pdf)
   with
     e -> handle_error "centerToFit" e; err_unit
@@ -1014,7 +908,7 @@ let centerToFitPaper pdf range papersize =
   try
     let w, h = points_of_papersize (papersize_of_int papersize) in
       update_pdf
-        (Cpdfpage.center_to_fit (many (w, h) (pages pdf)) (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+        (Cpdfpage.center_to_fit (many (w, h) (pages pdf)) (lookup_pdf pdf) (lookup_range pdf range))
         (lookup_pdf pdf)
   with
     e -> handle_error "centerToFitPaper" e; err_unit
@@ -1022,7 +916,7 @@ let centerToFitPaper pdf range papersize =
 let stretch pdf range w h =
   try
     update_pdf
-      (Cpdfpage.stretch ~fast:!fast (many (w, h) (pages pdf)) (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+      (Cpdfpage.stretch ~fast:!fast (many (w, h) (pages pdf)) (lookup_pdf pdf) (lookup_range pdf range))
       (lookup_pdf pdf)
   with
     e -> handle_error "stretch" e; err_unit
@@ -1201,7 +1095,7 @@ let presentation pdf range transition duration horizontal inward direction effec
     let p = lookup_pdf pdf in
     let p' =
       Cpdfpresent.presentation
-        (Array.to_list (lookup_range range))
+        (lookup_range pdf range)
         (if transition = "" then None else Some transition)
         (if duration < 0. then None else Some duration)
         horizontal inward direction effect_duration p
@@ -1226,7 +1120,7 @@ let stampExtended pdf pdf2 range isover scale_stamp_to_fit pos1 pos2 pos3 relati
          !fast
          scale_stamp_to_fit
          isover
-         (Array.to_list (lookup_range range))
+         (lookup_range pdf2 range)
          (lookup_pdf pdf)
          (lookup_pdf pdf2))
       (lookup_pdf pdf2)
@@ -1250,7 +1144,7 @@ let combinePages under over scale_to_fit underneath =
 
 let removeText pdf range =
   try
-    update_pdf (Cpdfremovetext.removetext (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdfremovetext.removetext (lookup_range pdf range) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "removeText" e; err_unit
 
@@ -1312,7 +1206,7 @@ let addText
   underneath relative_to_box outline opacity justification midline topline rotation url_border filename linewidth
 =
   try
-    addText_inner metrics (lookup_pdf pdf) (lookup_range range) text (read_position f1 f2 pos)
+    addText_inner metrics (lookup_pdf pdf) (Array.of_list (lookup_range pdf range)) text (read_position f1 f2 pos)
     linespace bates bates_pad font size (rgb r g b) underneath relative_to_box outline opacity justification midline topline
     rotation url_border filename linewidth
   with
@@ -1324,7 +1218,7 @@ let addRectangle pdf range w h pos f1 f2 r g b outline linewidth opacity relativ
       (Cpdfaddtext.addrectangle
          !fast (Printf.sprintf "%f %f" w h) (Cpdfutil.RGB (r, g, b)) outline linewidth opacity
          (read_position f1 f2 pos) (check_box relative_to_box) underneath
-         (Array.to_list (lookup_range range)) (lookup_pdf pdf))
+         (lookup_range pdf range) (lookup_pdf pdf))
       (lookup_pdf pdf)
   with
     e -> handle_error "addRectangle" e; err_unit
@@ -1349,7 +1243,7 @@ let _ = Callback.register "textWidth" textWidth
 
 let addContent s before pdf range =
   try
-    update_pdf (Cpdftweak.append_page_content s before !fast (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdftweak.append_page_content s before !fast (lookup_range pdf range) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "addContent" e; err_unit
 
@@ -1357,7 +1251,7 @@ let _ = Callback.register "addContent" addContent
 
 let stampAsXObject pdf range stamp_pdf =
   try
-     let pdf', name = Cpdfxobject.stamp_as_xobject (lookup_pdf pdf) (Array.to_list (lookup_range range)) (lookup_pdf stamp_pdf) in
+     let pdf', name = Cpdfxobject.stamp_as_xobject (lookup_pdf pdf) (lookup_range pdf range) (lookup_pdf stamp_pdf) in
      update_pdf pdf' (lookup_pdf pdf);
      name
   with
@@ -1386,31 +1280,31 @@ let twoUpStack pdf =
 
 let chop pdf range x y columns rtl btt =
   try
-    update_pdf (Cpdfchop.chop ~x ~y ~columns ~btt ~rtl (lookup_pdf pdf) (Array.to_list (lookup_range range))) (lookup_pdf pdf)
+    update_pdf (Cpdfchop.chop ~x ~y ~columns ~btt ~rtl (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "chop" e; err_unit
 
 let chopH pdf range columns y =
   try
-    update_pdf (Cpdfchop.chop_hv ~is_h:true ~line:y ~columns (lookup_pdf pdf) (Array.to_list (lookup_range range))) (lookup_pdf pdf)
+    update_pdf (Cpdfchop.chop_hv ~is_h:true ~line:y ~columns (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "chopH" e; err_unit
 
 let chopV pdf range columns x =
   try
-    update_pdf (Cpdfchop.chop_hv ~is_h:false ~line:x ~columns (lookup_pdf pdf) (Array.to_list (lookup_range range))) (lookup_pdf pdf)
+    update_pdf (Cpdfchop.chop_hv ~is_h:false ~line:x ~columns (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "chopV" e; err_unit
 
 let padBefore pdf range =
   try
-    update_pdf (Cpdfpad.padbefore (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdfpad.padbefore (lookup_range pdf range) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "padBefore" e; err_unit
  
 let padAfter pdf range =
   try
-    update_pdf (Cpdfpad.padafter (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdfpad.padafter (lookup_range pdf range) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "padAfter" e; err_unit
 
@@ -1469,7 +1363,7 @@ let annotationsJSON pdf range subtypes subtypes_no =
     Pdfio.raw_of_bytes
       (Cpdfannot.get_annotations_json
          ?subtypes:(annotation_subtypes subtypes) ?subtypes_no:(annotation_subtypes subtypes_no)
-         (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+         (lookup_pdf pdf) (lookup_range pdf range))
   with
     e -> handle_error "annotationsJSON" e; err_data
 
@@ -1478,7 +1372,7 @@ let removeAnnotations pdf range subtypes subtypes_no =
     update_pdf
       (Cpdfannot.remove_annotations
          ?subtypes:(annotation_subtypes subtypes) ?subtypes_no:(annotation_subtypes subtypes_no)
-         (Array.to_list (lookup_range range)) (lookup_pdf pdf))
+         (lookup_range pdf range) (lookup_pdf pdf))
       (lookup_pdf pdf)
   with
     e -> handle_error "removeAnnotations" e; err_unit
@@ -1499,14 +1393,14 @@ let flattenAnnotations pdf range subtypes subtypes_no =
     update_pdf
       (Cpdfannot.flatten
          ?subtypes:(annotation_subtypes subtypes) ?subtypes_no:(annotation_subtypes subtypes_no)
-         (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+         (lookup_pdf pdf) (lookup_range pdf range))
       (lookup_pdf pdf)
   with
     e -> handle_error "flattenAnnotations" e; err_unit
 
 let copyAnnotations from_pdf to_pdf range =
   try
-    Cpdfannot.copy_annotations (Array.to_list (lookup_range range)) (lookup_pdf from_pdf) (lookup_pdf to_pdf)
+    Cpdfannot.copy_annotations (lookup_range to_pdf range) (lookup_pdf from_pdf) (lookup_pdf to_pdf)
   with
     e -> handle_error "copyAnnotations" e; err_unit
 
@@ -1533,7 +1427,7 @@ let addRedactionAnnotation pdf range minx miny maxx maxy overlay fontname fontsi
          ~linewidth:1.
          ~outline:false
          (lookup_pdf pdf)
-         (Array.to_list (lookup_range range)))
+         (lookup_range pdf range))
       (lookup_pdf pdf)
   with
     e -> handle_error "addRedactionAnnotation" e; err_unit
@@ -1664,8 +1558,37 @@ let _ = Callback.register "startGetFontInfo" startGetFontInfo
 let _ = Callback.register "endGetFontInfo" endGetFontInfo
 let _ = Callback.register "fontsJSON" fontsJSON
 
-let removeFonts pdf = ()
-let copyFont pdf_from pdf_to range page name = ()
+let removeFonts pdf =
+  try update_pdf (Cpdffont.remove_fonts (lookup_pdf pdf)) (lookup_pdf pdf) with
+    e -> handle_error "removeFonts" e; err_unit
+
+(* Check that a font name, e.g "/F0", or a chain through xobjects, e.g
+   "/X1/F0", exists on a page, since Cpdffont.copy_font silently copies a null
+   object if it does not. *)
+let font_exists pdf name pagenumber =
+  let page = select pagenumber (Pdfpage.pages_of_pagetree pdf) in
+  let rec find resources = function
+    | [] -> false
+    | [f] -> Pdf.lookup_chain pdf resources ["/Font"; "/" ^ f] <> None
+    | x::xs ->
+        match Pdf.lookup_chain pdf resources ["/XObject"; "/" ^ x; "/Resources"] with
+        | Some r -> find r xs
+        | None -> false
+  in
+    match String.split_on_char '/' name with
+    | "" :: chain -> find page.Pdfpage.resources chain
+    | _ -> false
+
+let copyFont pdf_from pdf_to range page name =
+  try
+    let from = lookup_pdf pdf_from in
+      if not (font_exists from name page) then
+        failwith (Printf.sprintf "copyFont: font %s not found on page %i" name page);
+      update_pdf
+        (Cpdffont.copy_font from name page (lookup_range pdf_to range) (lookup_pdf pdf_to))
+        (lookup_pdf pdf_to)
+  with
+    e -> handle_error "copyFont" e; err_unit
 
 let _ = Callback.register "removeFonts" removeFonts
 let _ = Callback.register "copyFont" copyFont
@@ -2306,25 +2229,25 @@ let getBleedBox pdf pagenumber =
 
 let setArtBox pdf range minx maxx miny maxy =
   try
-    update_pdf (Cpdfpage.setBox "/ArtBox" minx maxx miny maxy (lookup_pdf pdf) (Array.to_list (lookup_range range))) (lookup_pdf pdf)
+    update_pdf (Cpdfpage.setBox "/ArtBox" minx maxx miny maxy (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "setArtBox" e; err_unit
 
 let setBleedBox pdf range minx maxx miny maxy =
   try
-    update_pdf (Cpdfpage.setBox "/BleedBox" minx maxx miny maxy (lookup_pdf pdf) (Array.to_list (lookup_range range))) (lookup_pdf pdf)
+    update_pdf (Cpdfpage.setBox "/BleedBox" minx maxx miny maxy (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "setBleedBox" e; err_unit
 
 let setTrimBox pdf range minx maxx miny maxy =
   try
-    update_pdf (Cpdfpage.setBox "/TrimBox" minx maxx miny maxy (lookup_pdf pdf) (Array.to_list (lookup_range range))) (lookup_pdf pdf)
+    update_pdf (Cpdfpage.setBox "/TrimBox" minx maxx miny maxy (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "setTrimBox" e; err_unit
 
 let setCropBox pdf range minx maxx miny maxy =
   try
-    update_pdf (Cpdfpage.setBox "/CropBox" minx maxx miny maxy (lookup_pdf pdf) (Array.to_list (lookup_range range))) (lookup_pdf pdf)
+    update_pdf (Cpdfpage.setBox "/CropBox" minx maxx miny maxy (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "setCropBox" e; err_unit
 
@@ -2789,11 +2712,12 @@ let addPageLabels pdf style prefix offset range progress =
       | 2 -> Pdfpagelabels.LowercaseRoman
       | 3 -> Pdfpagelabels.UppercaseLetters
       | 4 -> Pdfpagelabels.LowercaseLetters
+      | 5 -> Pdfpagelabels.NoLabelPrefixOnly
       | _ -> failwith "Unknown page label style"
     and prefix =
       if prefix = "" then None else Some (Pdftext.pdfdocstring_of_utf8 prefix)
     in
-      Cpdfpagelabels.add_page_labels (lookup_pdf pdf) progress style prefix offset (Array.to_list (lookup_range range))
+      Cpdfpagelabels.add_page_labels (lookup_pdf pdf) progress style prefix offset (lookup_range pdf range)
   with
     e -> handle_error "addPageLabels" e; err_unit
 
@@ -2885,7 +2809,7 @@ let extractImages pdf range output_spec merge_masks inline =
       ~merge_masks ~inline ~raw:false
       ?path_to_p2p:(none_if_empty !path_to_p2p) ?path_to_im:(none_if_empty !path_to_im)
       Cpdfmetadata.Stripped false false
-      (lookup_pdf pdf) (Array.to_list (lookup_range range)) output_spec
+      (lookup_pdf pdf) (lookup_range pdf range) output_spec
   with
     e -> handle_error "extractImages" e; err_unit
 
@@ -2911,7 +2835,7 @@ let processImages
       ~jpeg_to_jpeg_scale ~jpeg_to_jpeg_dpi
       ~path_to_jbig2dec:!path_to_jbig2dec ~path_to_jbig2enc:!path_to_jbig2enc
       ~path_to_convert:!path_to_im
-      (Array.to_list (lookup_range range)) (lookup_pdf pdf)
+      (lookup_range pdf range) (lookup_pdf pdf)
   with
     e -> handle_error "processImages" e; err_unit
 
@@ -2929,7 +2853,7 @@ let rasterize pdf range device resolution =
           (Cpdfrasterize.rasterize
              tempfiles !path_to_gs true !path_to_im false
              true false device resolution false 75
-             (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+             (lookup_pdf pdf) (lookup_range pdf range))
           (lookup_pdf pdf))
   with
     e -> handle_error "rasterize" e; err_unit
@@ -2940,7 +2864,7 @@ let outputImages pdf range output_spec device resolution =
       (fun tempfiles ->
          Cpdfrasterize.write_images
            tempfiles !path_to_gs true device resolution 75 None false true false
-           output_spec (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+           output_spec (lookup_pdf pdf) (lookup_range pdf range))
   with
     e -> handle_error "outputImages" e; err_unit
 
@@ -2994,8 +2918,8 @@ let _ = Callback.register "fromJSONMemory" fromJSONMemory
 
 let pageContentJSON pdf range =
   try
+    let range = lookup_range pdf range in
     let pdf = lookup_pdf pdf in
-    let range = Array.to_list (lookup_range range) in
     let jsons =
       option_map2
         (fun page pnum ->
@@ -3198,28 +3122,26 @@ let blankDocumentPDFUA subformat title papersize pages =
   with
     e -> handle_error "blankDocumentPDFUA" e; err_int
 
-let portfolio_files = ref []
 
-let portfolioAddFile filename relationship description =
+let portfolio pdf filenames relationships descriptions =
   try
-    portfolio_files :=
-      {Cpdfportfolio.filename;
-       Cpdfportfolio.relationship = none_if_empty relationship;
-       Cpdfportfolio.description = none_if_empty description}
-      :: !portfolio_files
-  with
-    e -> handle_error "portfolioAddFile" e; err_unit
-
-let portfolio pdf =
-  try
-    let files = rev !portfolio_files in
-      portfolio_files := [];
+    if Array.length relationships <> Array.length filenames
+    || Array.length descriptions <> Array.length filenames
+      then failwith "portfolio: array lengths differ";
+    let files =
+      Array.to_list
+        (Array.mapi
+          (fun i filename ->
+             {Cpdfportfolio.filename;
+              Cpdfportfolio.relationship = none_if_empty relationships.(i);
+              Cpdfportfolio.description = none_if_empty descriptions.(i)})
+          filenames)
+    in
       Cpdfportfolio.portfolio (lookup_pdf pdf) files
   with
-    e -> portfolio_files := []; handle_error "portfolio" e; err_unit
+    e -> handle_error "portfolio" e; err_unit
 
 let _ = Callback.register "blankDocumentPDFUA" blankDocumentPDFUA
-let _ = Callback.register "portfolioAddFile" portfolioAddFile
 let _ = Callback.register "portfolio" portfolio
 
 (* CHAPTER 18. Drawing on PDFs *)
@@ -3236,7 +3158,7 @@ let drawEnd pdf range =
     match !Cpdfdrawcontrol.drawops with
     | [("_MAIN", ops)] ->
         update_pdf
-          (Cpdfdraw.draw ~struct_tree:false ~fast:!fast ~underneath:false ~filename:"" ~bates:0 ~batespad:None (Array.to_list (lookup_range range)) (lookup_pdf pdf) (rev ops))
+          (Cpdfdraw.draw ~struct_tree:false ~fast:!fast ~underneath:false ~filename:"" ~bates:0 ~batespad:None (lookup_range pdf range) (lookup_pdf pdf) (rev ops))
           (lookup_pdf pdf)
     | _ -> failwith "not enough -end-xobj or -et"
   with
@@ -3247,7 +3169,7 @@ let drawEndExtended pdf range underneath bates filename =
     match !Cpdfdrawcontrol.drawops with
     | [("_MAIN", ops)] ->
         update_pdf
-          (Cpdfdraw.draw ~struct_tree:false ~fast:!fast ~underneath ~filename ~bates ~batespad:None (Array.to_list (lookup_range range)) (lookup_pdf pdf) (rev ops))
+          (Cpdfdraw.draw ~struct_tree:false ~fast:!fast ~underneath ~filename ~bates ~batespad:None (lookup_range pdf range) (lookup_pdf pdf) (rev ops))
           (lookup_pdf pdf)
     | _ -> failwith "not enough -end-xobj or -et"
   with
@@ -3577,31 +3499,31 @@ let _ = Callback.register "drawNewPage" drawNewPage
 (* CHAPTER 19. Miscellaneous *)
 let draft pdf range boxes =
   try
-    update_pdf (Cpdfdraft.draft None boxes (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdfdraft.draft None boxes (lookup_range pdf range) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "draft" e; err_unit
 
 let blackText pdf range =
   try
-    update_pdf (Cpdftweak.blacktext (Cpdfutil.RGB (0., 0., 0.)) (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdftweak.blacktext (Cpdfutil.RGB (0., 0., 0.)) (lookup_range pdf range) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "blackText" e; err_unit
 
 let blackLines pdf range =
   try
-    update_pdf (Cpdftweak.blacklines (Cpdfutil.RGB (0., 0., 0.)) (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdftweak.blacklines (Cpdfutil.RGB (0., 0., 0.)) (lookup_range pdf range) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "blackLines" e; err_unit
 
 let blackFills pdf range =
   try
-    update_pdf (Cpdftweak.blackfills (Cpdfutil.RGB (0., 0., 0.)) (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdftweak.blackfills (Cpdfutil.RGB (0., 0., 0.)) (lookup_range pdf range) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "blackFills" e; err_unit
 
 let thinLines pdf range thickness =
   try
-    update_pdf (Cpdftweak.thinlines (Array.to_list (lookup_range range)) thickness (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdftweak.thinlines (lookup_range pdf range) thickness (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "thinLines" e; err_unit
 
@@ -3613,7 +3535,7 @@ let copyId from_pdf to_pdf =
 
 let removeAllText pdf range =
   try
-    update_pdf (Cpdfremovetext.remove_all_text (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdfremovetext.remove_all_text (lookup_range pdf range) (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "removeAllText" e; err_unit
 
@@ -3658,7 +3580,7 @@ let getDictEntries pdf key =
 
 let removeClipping pdf range =
   try
-    update_pdf (Cpdftweak.remove_clipping (lookup_pdf pdf) (Array.to_list (lookup_range range))) (lookup_pdf pdf)
+    update_pdf (Cpdftweak.remove_clipping (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "removeClipping" e; err_unit
 
@@ -3763,7 +3685,7 @@ let sanitize = replacing "sanitize" sanitize_pdf
 
 let removeMarkedContent pdf range =
   try
-    update_pdf (Cpdftweak.remove_marked_content (lookup_pdf pdf) (Array.to_list (lookup_range range))) (lookup_pdf pdf)
+    update_pdf (Cpdftweak.remove_marked_content (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "removeMarkedContent" e; err_unit
 
@@ -4008,7 +3930,7 @@ let redactPages pdf range =
       finish_redaction
         (Cpdfredact.redact_whole_page
            ~struct_spec:r.structure ~link_spec:r.links ~bookmark_spec:r.bookmarks
-           (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+           (lookup_pdf pdf) (lookup_range pdf range))
         pdf
   with
     e -> handle_error "redactPages" e; err_unit
@@ -4031,7 +3953,7 @@ let redactShape pdf range rectangles =
            ~path_to_jbig2enc:!path_to_jbig2enc
            ~paths ~invert:r.invert ~show:r.show ~color:r.color ~outline:r.outline
            ~opacity:r.opacity ~linewidth:r.linewidth ~underneath:r.underneath
-           (Array.to_list (lookup_range range)))
+           (lookup_range pdf range))
         pdf
   with
     e -> handle_error "redactShape" e; err_unit
@@ -4048,7 +3970,7 @@ let redact_apply ?typ pdf range =
          ~path_to_jbig2enc:!path_to_jbig2enc
          ?typ ~invert:r.invert ~show:r.show ~color:r.color ~outline:r.outline
          ~opacity:r.opacity ~linewidth:r.linewidth ~underneath:r.underneath
-         (Array.to_list (lookup_range range)))
+         (lookup_range pdf range))
       pdf
 
 let redactApply pdf range =
@@ -4065,7 +3987,7 @@ let showBoundingBoxes pdf range =
       update_pdf
         (Cpdfredact.show_bounding_boxes
            ~fast:!fast ~paths:(map (fun _ -> None) (ilist 1 (Pdfpage.endpage p))) ~light:false
-           p (Array.to_list (lookup_range range)))
+           p (lookup_range pdf range))
         p
   with
     e -> handle_error "showBoundingBoxes" e; err_unit
@@ -4085,9 +4007,6 @@ let _ = Callback.register "showBoundingBoxes" showBoundingBoxes
 
 
 let onexit () =
-  Printf.printf "There are %i ranges on exit:\n" (Hashtbl.length ranges);
-  Hashtbl.iter (fun k v -> Printf.printf "%i, " k) ranges;
-  print_string "\n";
   Printf.printf "There are %i PDFs on exit:\n" (Hashtbl.length pdfs);
   Hashtbl.iter (fun k v -> Printf.printf "%i, " k) pdfs;
   print_string "\n";

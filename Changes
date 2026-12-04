@@ -1,3 +1,28 @@
+Next version (unreleased) - API breaking changes
+
+o Page ranges are now page specification strings such as "1-3,end" or "all",
+  passed directly to each function, instead of integer handles. Removed
+  cpdf_range, cpdf_all, cpdf_even, cpdf_odd, cpdf_rangeUnion, cpdf_difference,
+  cpdf_removeDuplicates, cpdf_rangeLength, cpdf_rangeGet, cpdf_rangeAdd,
+  cpdf_isInRange, cpdf_blankRange, cpdf_deleteRange and
+  cpdf_stringOfPagespec. cpdf_parsePagespec now returns the page numbers as
+  an array. cpdf_mergeSame takes an array of strings.
+o The start / get / end protocols for retrieving lists are replaced by single
+  calls returning an array, freed with a single cpdf_free: cpdf_getBookmarks,
+  cpdf_getPageLabels, cpdf_getAttachments, cpdf_getImages,
+  cpdf_getImageResolution, cpdf_getFonts, cpdf_getOCGList,
+  cpdf_getSubformats and cpdf_enumeratePDFs. Bookmarks are set with
+  cpdf_setBookmarks.
+o cpdf_portfolio takes the list of files directly. Removed
+  cpdf_portfolioAddFile.
+o cpdf_free is now declared in the header
+o Added cpdf_noLabelPrefixOnly page label style
+o cpdf_validatePagespec now works (it was declared but not implemented)
+o cpdf_copyFont and cpdf_removeFonts now work (they were empty stubs).
+  cpdf_copyFont reports an error if the font is not found.
+o cpdflibwrapper.c generation now synthesizes wrappers for any signature of
+  ints, floats and strings, so fewer hand-written templates are needed
+
 v2.7 (May 2024)
 
 o Fonts are now strings, not enum of ints - to allow for TTF font loading.

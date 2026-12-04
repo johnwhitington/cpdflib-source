@@ -2,6 +2,7 @@
 #include <caml/bigarray.h>
 #include <caml/callback.h>
 #include <caml/memory.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,7 +81,8 @@ enum cpdf_pageLabelStyle {
   cpdf_uppercaseRoman,
   cpdf_lowercaseRoman,
   cpdf_uppercaseLetters,
-  cpdf_lowercaseLetters
+  cpdf_lowercaseLetters,
+  cpdf_noLabelPrefixOnly
 };
 
 enum cpdf_layout {
@@ -104,6 +106,59 @@ enum cpdf_cap { cpdf_capButt, cpdf_capRound, cpdf_capSquare };
 
 enum cpdf_join { cpdf_joinMiter, cpdf_joinRound, cpdf_joinBevel };
 
+/* These must match the definitions in cpdflibwrapper.h */
+struct cpdf_bookmark {
+  int level;
+  int page;
+  char* text;
+  int open;
+};
+
+struct cpdf_pageLabel {
+  int style;
+  char* prefix;
+  int startpage;
+  int startvalue;
+};
+
+struct cpdf_attachment {
+  char* name;
+  int page;
+  char* description;
+  char* relationship;
+  void* data;
+  int length;
+};
+
+struct cpdf_image {
+  int objnum;
+  char* pages;
+  char* name;
+  int width;
+  int height;
+  int size;
+  int bpc;
+  char* colspace;
+  char* filter;
+};
+
+struct cpdf_imageResolution {
+  int page;
+  char* name;
+  int xpixels;
+  int ypixels;
+  double xres;
+  double yres;
+  int objnum;
+};
+
+struct cpdf_font {
+  int page;
+  char* name;
+  char* type;
+  char* encoding;
+};
+
 /* CHAPTER 0. Preliminaries */
 
 void cpdf_startup(char** argv) {
@@ -119,8 +174,80 @@ int cpdf_fLastError(void) { return cpdf_lastError; }
 
 char* cpdf_fLastErrorString(void) { return cpdf_lastErrorString; }
 
-/* For .NET, expose the C free function */
+/* Free memory returned by cpdflib. Exposed for .NET etc., which cannot call
+ * the C library's free directly. */
 void cpdf_free(void* ptr) { free(ptr); }
+
+/* Copy a string into newly-allocated memory. */
+static char* copy_string(const char* s) {
+  size_t len = strlen(s) + 1;
+  char* r = malloc(len);
+  if (r != NULL) memcpy(r, s, len);
+  return r;
+}
+
+/*
+ * Functions which return an array of structs (cpdf_getBookmarks etc.) return
+ * a single block of memory, holding the structs followed by any strings or
+ * data they point to, so that the caller can free everything with one call
+ * to cpdf_free. A packfield describes one pointer field of such a struct: the
+ * offset of the pointer and, for binary data, the offset of the int field
+ * holding its length. For a NUL-terminated string, len_offset is -1.
+ */
+struct packfield {
+  size_t ptr_offset;
+  long len_offset;
+};
+
+static size_t packfield_size(char* item, const struct packfield* f) {
+  char* p = *(char**)(item + f->ptr_offset);
+  if (p == NULL) return 0;
+  if (f->len_offset < 0) return strlen(p) + 1;
+  return (size_t)*(int*)(item + f->len_offset);
+}
+
+/*
+ * pack(items, n, size, fields, nfields) takes n structs of the given size,
+ * whose pointer fields point to separately malloc'd memory, and builds the
+ * single block. The originals, and the items array itself, are freed.
+ */
+static void* pack(void* items, int n, size_t size,
+                  const struct packfield* fields, int nfields) {
+  size_t total = (size_t)n * size;
+  for (int i = 0; i < n; i++)
+    for (int f = 0; f < nfields; f++)
+      total += packfield_size((char*)items + i * size, &fields[f]);
+  char* block = malloc(total > 0 ? total : 1);
+  char* pool = block + (size_t)n * size;
+  if (block != NULL && n > 0) memcpy(block, items, (size_t)n * size);
+  for (int i = 0; i < n; i++)
+    for (int f = 0; f < nfields; f++) {
+      char* orig = (char*)items + i * size;
+      char** orig_p = (char**)(orig + fields[f].ptr_offset);
+      if (block != NULL && *orig_p != NULL) {
+        size_t len = packfield_size(orig, &fields[f]);
+        memcpy(pool, *orig_p, len);
+        *(char**)(block + i * size + fields[f].ptr_offset) = pool;
+        pool += len;
+      }
+      free(*orig_p);
+    }
+  free(items);
+  return block;
+}
+
+/* Pack an array of n strings. */
+static char** pack_strings(char** strings, int n) {
+  const struct packfield f[] = {{0, -1}};
+  return pack(strings, n, sizeof(char*), f, 1);
+}
+
+/*
+ * The aggregate functions call several OCaml functions in turn. Errors are
+ * sticky until cpdf_clearError, so a call failed if there was no error
+ * beforehand but there is one afterwards.
+ */
+#define FAILED_SINCE(prior) ((prior) == 0 && cpdf_lastError != 0)
 
 /*
  * Get the latest error from OCaml and replicate it here in C. Also update
@@ -159,68 +286,72 @@ void cpdf_clearError(void) {
   CAMLreturn0;
 }
 
-void cpdf_setFast() {
+void cpdf_setFast(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("setFast");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setSlow() {
+void cpdf_setSlow(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("setSlow");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_embedStd14(int pdf) {
+void cpdf_embedStd14(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("embedStd14");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("embedStd14");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_embedStd14Dir(char* str) {
+void cpdf_embedStd14Dir(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("embedStd14Dir");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("embedStd14Dir");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_onExit() {
+void cpdf_onExit(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("onExit");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
 
 /* CHAPTER 1. Basics */
 
-int cpdf_fromFile(char* one, char* two) {
+int cpdf_fromFile(char* a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn_v, one_v, two_v, result_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
   fn_v = *caml_named_value("fromFile");
-  one_v = caml_copy_string(one);
-  two_v = caml_copy_string(two);
-  result_v = caml_callback2(fn_v, one_v, two_v);
+  args[0] = caml_copy_string(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_fromFileLazy(char* one, char* two) {
+int cpdf_fromFileLazy(char* a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn_v, one_v, two_v, result_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
   fn_v = *caml_named_value("fromFileLazy");
-  one_v = caml_copy_string(one);
-  two_v = caml_copy_string(two);
-  result_v = caml_callback2(fn_v, one_v, two_v);
+  args[0] = caml_copy_string(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturnT(int, Int_val(result_v));
 }
@@ -246,282 +377,169 @@ int cpdf_fromMemoryLazy(void* data, int len, char* userpw) {
   updateLastError();
   CAMLreturnT(int, Int_val(pdf_v));
 }
-void cpdf_deletePdf(int pdf) {
+void cpdf_deletePdf(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("deletePdf");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("deletePdf");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_replacePdf(int o, int n) {
+void cpdf_replacePdf(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("replacePdf");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("replacePdf");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_startEnumeratePDFs(void) {
+static int cpdf_startEnumeratePDFs(void) {
   CAMLparam0();
-  CAMLlocal3(f_v, unit_v, int_v);
-  f_v = *caml_named_value("startEnumeratePDFs");
-  unit_v = Val_unit;
-  int_v = caml_callback(f_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
+  fn_v = *caml_named_value("startEnumeratePDFs");
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
-  CAMLreturnT(int, Int_val(int_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_enumeratePDFsKey(int pdf) {
+static int cpdf_enumeratePDFsKey(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("enumeratePDFsKey");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("enumeratePDFsKey");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_enumeratePDFsInfo(int key) {
+static void cpdf_endEnumeratePDFs(void) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("enumeratePDFsInfo");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
-  updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
-}
-void cpdf_endEnumeratePDFs() {
-  CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("endEnumeratePDFs");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-double cpdf_ptOfCm(double f) {
-  CAMLparam0();
-  CAMLlocal3(fn, in, out);
-  fn = *caml_named_value("ptOfCm");
-  in = caml_copy_double(f);
-  out = caml_callback(fn, in);
-  updateLastError();
-  CAMLreturnT(double, Double_val(out));
+
+int* cpdf_enumeratePDFs(int* n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startEnumeratePDFs();
+  int* keys = malloc((count > 0 ? count : 1) * sizeof(int));
+  for (int i = 0; i < count; i++) keys[i] = cpdf_enumeratePDFsKey(i);
+  cpdf_endEnumeratePDFs();
+  if (FAILED_SINCE(prior)) {
+    free(keys);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return keys;
 }
-double cpdf_ptOfMm(double f) {
+double cpdf_ptOfCm(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in, out);
-  fn = *caml_named_value("ptOfMm");
-  in = caml_copy_double(f);
-  out = caml_callback(fn, in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("ptOfCm");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(double, Double_val(out));
+  CAMLreturnT(double, Double_val(result_v));
 }
-double cpdf_ptOfIn(double f) {
+double cpdf_ptOfMm(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in, out);
-  fn = *caml_named_value("ptOfIn");
-  in = caml_copy_double(f);
-  out = caml_callback(fn, in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("ptOfMm");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(double, Double_val(out));
+  CAMLreturnT(double, Double_val(result_v));
 }
-double cpdf_cmOfPt(double f) {
+double cpdf_ptOfIn(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in, out);
-  fn = *caml_named_value("cmOfPt");
-  in = caml_copy_double(f);
-  out = caml_callback(fn, in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("ptOfIn");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(double, Double_val(out));
+  CAMLreturnT(double, Double_val(result_v));
 }
-double cpdf_mmOfPt(double f) {
+double cpdf_cmOfPt(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in, out);
-  fn = *caml_named_value("mmOfPt");
-  in = caml_copy_double(f);
-  out = caml_callback(fn, in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("cmOfPt");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(double, Double_val(out));
+  CAMLreturnT(double, Double_val(result_v));
 }
-double cpdf_inOfPt(double f) {
+double cpdf_mmOfPt(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in, out);
-  fn = *caml_named_value("inOfPt");
-  in = caml_copy_double(f);
-  out = caml_callback(fn, in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("mmOfPt");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(double, Double_val(out));
+  CAMLreturnT(double, Double_val(result_v));
 }
-int cpdf_parsePagespec(int i, char* str) {
+double cpdf_inOfPt(double a0) {
   CAMLparam0();
-  CAMLlocal4(fn, ini, instr, out);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("inOfPt");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(double, Double_val(result_v));
+}
+int* cpdf_parsePagespec(int pdf, char* range, int* n) {
+  CAMLparam0();
+  CAMLlocal2(fn, result_v);
   fn = *caml_named_value("parsePagespec");
-  ini = Val_int(i);
-  instr = caml_copy_string(str);
-  out = caml_callback2(fn, ini, instr);
+  result_v = caml_callback2(fn, Val_int(pdf), caml_copy_string(range));
   updateLastError();
-  CAMLreturnT(int, Int_val(out));
+  int len = Wosize_val(result_v);
+  int* pages = malloc((len > 0 ? len : 1) * sizeof(int));
+  for (int i = 0; i < len; i++) pages[i] = Int_val(Field(result_v, i));
+  *n = len;
+  CAMLreturnT(int*, pages);
 }
-int cpdf_validatePagespec(char* str) {
+
+int cpdf_validatePagespec(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("validatePagespec");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("validatePagespec");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_stringOfPagespec(int a, int b) {
+int cpdf_pages(int a0) {
   CAMLparam0();
-  CAMLlocal4(fn, a_v, b_v, out);
-  fn = *caml_named_value("stringOfPagespec");
-  a_v = Val_int(a);
-  b_v = Val_int(b);
-  out = caml_callback2(fn, a_v, b_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("pages");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_blankRange(void) {
+int cpdf_pagesFast(char* a0, char* a1) {
   CAMLparam0();
-  CAMLlocal3(f_v, unit_v, int_v);
-  f_v = *caml_named_value("blankRange");
-  unit_v = Val_unit;
-  int_v = caml_callback(f_v, unit_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(int_v));
-}
-void cpdf_deleteRange(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("deleteRange");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
-  updateLastError();
-  CAMLreturn0;
-}
-int cpdf_range(int a, int b) {
-  CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("range");
-  out_v = caml_callback2(fn, av, bv);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_all(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("all");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_even(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("even");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_odd(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("odd");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_rangeUnion(int a, int b) {
-  CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("rangeUnion");
-  out_v = caml_callback2(fn, av, bv);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_difference(int a, int b) {
-  CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("difference");
-  out_v = caml_callback2(fn, av, bv);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_removeDuplicates(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("removeDuplicates");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_rangeLength(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("rangeLength");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_rangeGet(int a, int b) {
-  CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("rangeGet");
-  out_v = caml_callback2(fn, av, bv);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_rangeAdd(int a, int b) {
-  CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("rangeAdd");
-  out_v = caml_callback2(fn, av, bv);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_isInRange(int a, int b) {
-  CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("isInRange");
-  out_v = caml_callback2(fn, av, bv);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_pages(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("pages");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_pagesFast(char* one, char* two) {
-  CAMLparam0();
-  CAMLlocal4(fn_v, one_v, two_v, result_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
   fn_v = *caml_named_value("pagesFast");
-  one_v = caml_copy_string(one);
-  two_v = caml_copy_string(two);
-  result_v = caml_callback2(fn_v, one_v, two_v);
+  args[0] = caml_copy_string(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturnT(int, Int_val(result_v));
 }
@@ -673,32 +691,35 @@ void* cpdf_toMemory(int pdf, int linearize, int make_id, int* retlen) {
   CAMLreturnT(void*, memory);
 }
 
-int cpdf_isEncrypted(int pdf) {
+int cpdf_isEncrypted(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("isEncrypted");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("isEncrypted");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_decryptPdf(int pdf, char* s) {
+void cpdf_decryptPdf(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("decryptPdf");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("decryptPdf");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_decryptPdfOwner(int pdf, char* s) {
+void cpdf_decryptPdfOwner(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("decryptPdfOwner");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("decryptPdfOwner");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -760,53 +781,58 @@ void cpdf_toFileEncryptedExt(int pdf, int e, int* ps, int len, char* owner,
   CAMLreturn0;
 }
 
-int cpdf_hasPermission(int a, int b) {
+int cpdf_hasPermission(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("hasPermission");
-  out_v = caml_callback2(fn, av, bv);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_encryptionKind(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("encryptionKind");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-
-int cpdf_numberRevisions(char* str) {
-  CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("numberRevisions");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out));
-}
-int cpdf_fromFileRevision(char* one, char* two, int three) {
-  CAMLparam0();
-  CAMLlocal5(fn_v, one_v, two_v, three_v, result_v);
-  fn_v = *caml_named_value("fromFileRevision");
-  one_v = caml_copy_string(one);
-  two_v = caml_copy_string(two);
-  three_v = Val_int(three);
-  result_v = caml_callback3(fn_v, one_v, two_v, three_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("hasPermission");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_setToolPath(char* str, char* str2) {
+int cpdf_encryptionKind(int a0) {
   CAMLparam0();
-  CAMLlocal4(fn, instr, instr2, out);
-  fn = *caml_named_value("setToolPath");
-  instr = caml_copy_string(str);
-  instr2 = caml_copy_string(str2);
-  out = caml_callback2(fn, instr, instr2);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("encryptionKind");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+
+int cpdf_numberRevisions(char* a0) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("numberRevisions");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+int cpdf_fromFileRevision(char* a0, char* a1, int a2) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("fromFileRevision");
+  args[0] = caml_copy_string(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+void cpdf_setToolPath(char* a0, char* a1) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setToolPath");
+  args[0] = caml_copy_string(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -848,7 +874,7 @@ int cpdf_merge(int* pdfs, int len, int retain_numbering,
 }
 
 int cpdf_mergeSame(int* pdfs, int len, int retain_numbering,
-                   int remove_duplicate_fonts, int* ranges) {
+                   int remove_duplicate_fonts, char** ranges) {
   CAMLparam0();
   CAMLlocal3(array, rangearray, fn);
   CAMLlocal2(temp, out);
@@ -861,7 +887,7 @@ int cpdf_mergeSame(int* pdfs, int len, int retain_numbering,
     Store_field(array, x, temp);
   };
   for (x = 0; x < len; x++) {
-    temp = Val_int(ranges[x]);
+    temp = caml_copy_string(ranges[x]);
     Store_field(rangearray, x, temp);
   };
   fn = *caml_named_value("mergeSame");
@@ -874,67 +900,68 @@ int cpdf_mergeSame(int* pdfs, int len, int retain_numbering,
   CAMLreturnT(int, Int_val(out));
 }
 
-int cpdf_selectPages(int a, int b) {
+int cpdf_selectPages(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("selectPages");
-  out_v = caml_callback2(fn, av, bv);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("selectPages");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
 
 /* CHAPTER 3. Pages */
 
-void cpdf_scalePages(int pdf, int range, double sx, double sy) {
+void cpdf_scalePages(int a0, char* a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(sx);
-  args[3] = caml_copy_double(sy);
-  fn = *caml_named_value("scalePages");
-  unit = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("scalePages");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_scaleToFit(int pdf, int range, double w, double h, double scale) {
+void cpdf_scaleToFit(int a0, char* a1, double a2, double a3, double a4) {
   CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 5);
-  CAMLlocal2(fn, unit);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(w);
-  args[3] = caml_copy_double(h);
-  args[4] = caml_copy_double(scale);
-  fn = *caml_named_value("scaleToFit");
-  unit = caml_callbackN(fn, 5, args);
+  fn_v = *caml_named_value("scaleToFit");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  args[4] = caml_copy_double(a4);
+  result_v = caml_callbackN(fn_v, 5, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_scaleToFitPaper(int pdf, int range, int papersize, double scale) {
+void cpdf_scaleToFitPaper(int a0, char* a1, int a2, double a3) {
   CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = Val_int(papersize);
-  args[3] = caml_copy_double(scale);
-  fn = *caml_named_value("scaleToFitPaper");
-  unit = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("scaleToFitPaper");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = Val_int(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
 
-void cpdf_scaleContents(int pdf, int range, struct cpdf_position pos,
+void cpdf_scaleContents(int pdf, char* range, struct cpdf_position pos,
                         double scale) {
   CAMLparam0();
   CAMLlocalN(args, 6);
   CAMLlocal3(unit, camlpos, fn);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = Val_int(pos.cpdf_anchor);
   args[3] = caml_copy_double(pos.cpdf_coord1);
   args[4] = caml_copy_double(pos.cpdf_coord2);
@@ -945,373 +972,433 @@ void cpdf_scaleContents(int pdf, int range, struct cpdf_position pos,
   CAMLreturn0;
 }
 
-void cpdf_shiftContents(int pdf, int range, double sx, double sy) {
+void cpdf_shiftContents(int a0, char* a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(sx);
-  args[3] = caml_copy_double(sy);
-  fn = *caml_named_value("shiftContents");
-  unit = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("shiftContents");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_shiftBoxes(int pdf, int range, double sx, double sy) {
+void cpdf_shiftBoxes(int a0, char* a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(sx);
-  args[3] = caml_copy_double(sy);
-  fn = *caml_named_value("shiftBoxes");
-  unit = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("shiftBoxes");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_rotate(int pdf, int range, int angle) {
+void cpdf_rotate(int a0, char* a1, int a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
-  fn = *caml_named_value("rotate");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  angle_v = Val_int(angle);
-  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("rotate");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_rotateBy(int pdf, int range, int angle) {
+void cpdf_rotateBy(int a0, char* a1, int a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
-  fn = *caml_named_value("rotateBy");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  angle_v = Val_int(angle);
-  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("rotateBy");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_rotateContents(int pdf, int range, double minwidth) {
+void cpdf_rotateContents(int a0, char* a1, double a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, minwidth_v);
-  fn = *caml_named_value("rotateContents");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  minwidth_v = caml_copy_double(minwidth);
-  unit = caml_callback3(fn, pdf_v, range_v, minwidth_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("rotateContents");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_upright(int o, int n) {
+void cpdf_upright(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("upright");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("upright");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_hFlip(int o, int n) {
+void cpdf_hFlip(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("hFlip");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("hFlip");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_vFlip(int o, int n) {
+void cpdf_vFlip(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("vFlip");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("vFlip");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_crop(int pdf, int range, double minx, double maxx, double miny,
-               double maxy) {
+void cpdf_crop(int a0, char* a1, double a2, double a3, double a4, double a5) {
   CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 6);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(minx);
-  args[3] = caml_copy_double(maxx);
-  args[4] = caml_copy_double(miny);
-  args[5] = caml_copy_double(maxy);
-  fn = *caml_named_value("crop");
-  unit = caml_callbackN(fn, 6, args);
+  fn_v = *caml_named_value("crop");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  args[4] = caml_copy_double(a4);
+  args[5] = caml_copy_double(a5);
+  result_v = caml_callbackN(fn_v, 6, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeCrop(int o, int n) {
+void cpdf_removeCrop(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("removeCrop");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("removeCrop");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeTrim(int o, int n) {
+void cpdf_removeTrim(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("removeTrim");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("removeTrim");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeArt(int o, int n) {
+void cpdf_removeArt(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("removeArt");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("removeArt");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeBleed(int o, int n) {
+void cpdf_removeBleed(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("removeBleed");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("removeBleed");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_trimMarks(int o, int n) {
+void cpdf_trimMarks(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("trimMarks");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("trimMarks");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_showBoxes(int o, int n) {
+void cpdf_showBoxes(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("showBoxes");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("showBoxes");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_hardBox(int pdf, int range, char* box) {
+void cpdf_hardBox(int a0, char* a1, char* a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, box_v);
-  fn = *caml_named_value("hardBox");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  box_v = caml_copy_string(box);
-  unit = caml_callback3(fn, pdf_v, range_v, box_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("hardBox");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_centerToFit(int pdf, int range, double sx, double sy) {
+void cpdf_centerToFit(int a0, char* a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(sx);
-  args[3] = caml_copy_double(sy);
-  fn = *caml_named_value("centerToFit");
-  unit = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("centerToFit");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_centerToFitPaper(int pdf, int range, int angle) {
+void cpdf_centerToFitPaper(int a0, char* a1, int a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
-  fn = *caml_named_value("centerToFitPaper");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  angle_v = Val_int(angle);
-  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("centerToFitPaper");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_stretch(int pdf, int range, double sx, double sy) {
+void cpdf_stretch(int a0, char* a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(sx);
-  args[3] = caml_copy_double(sy);
-  fn = *caml_named_value("stretch");
-  unit = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("stretch");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
 
 /* CHAPTER 5. Compression */
 
-void cpdf_compress(int pdf) {
+void cpdf_compress(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("compress");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("compress");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_decompress(int pdf) {
+void cpdf_decompress(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("decompress");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("decompress");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_squeezeInMemory(int pdf) {
+void cpdf_squeezeInMemory(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("squeezeInMemory");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("squeezeInMemory");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
 
 /* CHAPTER 6. Bookmarks */
 
-int cpdf_startGetBookmarkInfo(int pdf) {
+static void cpdf_startGetBookmarkInfo(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("startGetBookmarkInfo");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("startGetBookmarkInfo");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturn0;
 }
-int cpdf_numberBookmarks(void) {
+static int cpdf_numberBookmarks(void) {
   CAMLparam0();
-  CAMLlocal3(f_v, unit_v, int_v);
-  f_v = *caml_named_value("numberBookmarks");
-  unit_v = Val_unit;
-  int_v = caml_callback(f_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
+  fn_v = *caml_named_value("numberBookmarks");
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
-  CAMLreturnT(int, Int_val(int_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_getBookmarkLevel(int pdf) {
+static int cpdf_getBookmarkLevel(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getBookmarkLevel");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getBookmarkLevel");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_getBookmarkPage(int a, int b) {
+static int cpdf_getBookmarkPage(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("getBookmarkPage");
-  out_v = caml_callback2(fn, av, bv);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("getBookmarkPage");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_getBookmarkText(int key) {
+static char* cpdf_getBookmarkText(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getBookmarkText");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getBookmarkText");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-int cpdf_getBookmarkOpenStatus(int pdf) {
+static int cpdf_getBookmarkOpenStatus(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getBookmarkOpenStatus");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getBookmarkOpenStatus");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_endGetBookmarkInfo() {
+static void cpdf_endGetBookmarkInfo(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("endGetBookmarkInfo");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_startSetBookmarkInfo(int pdf) {
+static void cpdf_startSetBookmarkInfo(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("startSetBookmarkInfo");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("startSetBookmarkInfo");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setBookmarkLevel(int o, int n) {
+static void cpdf_setBookmarkLevel(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("setBookmarkLevel");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setBookmarkLevel");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setBookmarkPage(int pdf, int range, int angle) {
+static void cpdf_setBookmarkPage(int a0, int a1, int a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
-  fn = *caml_named_value("setBookmarkPage");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  angle_v = Val_int(angle);
-  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("setBookmarkPage");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setBookmarkOpenStatus(int o, int n) {
+static void cpdf_setBookmarkOpenStatus(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("setBookmarkOpenStatus");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setBookmarkOpenStatus");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setBookmarkText(int pdf, char* s) {
+static void cpdf_setBookmarkText(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setBookmarkText");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setBookmarkText");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_endSetBookmarkInfo(int pdf) {
+static void cpdf_endSetBookmarkInfo(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("endSetBookmarkInfo");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("endSetBookmarkInfo");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
+}
+
+struct cpdf_bookmark* cpdf_getBookmarks(int pdf, int* n) {
+  int prior = cpdf_lastError;
+  cpdf_startGetBookmarkInfo(pdf);
+  int count = cpdf_numberBookmarks();
+  struct cpdf_bookmark* bs = calloc(count > 0 ? count : 1, sizeof(*bs));
+  for (int i = 0; i < count; i++) {
+    bs[i].level = cpdf_getBookmarkLevel(i);
+    bs[i].page = cpdf_getBookmarkPage(pdf, i);
+    bs[i].text = copy_string(cpdf_getBookmarkText(i));
+    bs[i].open = cpdf_getBookmarkOpenStatus(i);
+  }
+  cpdf_endGetBookmarkInfo();
+  const struct packfield f[] = {{offsetof(struct cpdf_bookmark, text), -1}};
+  bs = pack(bs, count, sizeof(*bs), f, 1);
+  if (FAILED_SINCE(prior)) {
+    free(bs);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return bs;
+}
+
+void cpdf_setBookmarks(int pdf, struct cpdf_bookmark* bs, int n) {
+  cpdf_startSetBookmarkInfo(n);
+  for (int i = 0; i < n; i++) {
+    cpdf_setBookmarkLevel(i, bs[i].level);
+    cpdf_setBookmarkPage(pdf, i, bs[i].page);
+    cpdf_setBookmarkOpenStatus(i, bs[i].open);
+    cpdf_setBookmarkText(i, bs[i].text);
+  }
+  cpdf_endSetBookmarkInfo(pdf);
 }
 void* cpdf_getBookmarksJSON(int filesize, int pdf, int* retlen) {
   CAMLparam0();
@@ -1365,14 +1452,14 @@ void cpdf_tableOfContents(int pdf, char* font, double fontsize, char* title,
 
 /* CHAPTER 7. Presentations */
 
-void cpdf_presentation(int pdf, int range, char* transition, double duration,
+void cpdf_presentation(int pdf, char* range, char* transition, double duration,
                        int horizontal, int inward, int direction,
                        double effect_duration) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 8);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_string(transition);
   args[3] = caml_copy_double(duration);
   args[4] = Val_bool(horizontal);
@@ -1387,30 +1474,32 @@ void cpdf_presentation(int pdf, int range, char* transition, double duration,
 
 /* CHAPTER 8. Logos, Watermarks and Stamps */
 
-void cpdf_stampOn(int pdf, int range, int angle) {
+void cpdf_stampOn(int a0, int a1, char* a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
-  fn = *caml_named_value("stampOn");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  angle_v = Val_int(angle);
-  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("stampOn");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_stampUnder(int pdf, int range, int angle) {
+void cpdf_stampUnder(int a0, int a1, char* a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
-  fn = *caml_named_value("stampUnder");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  angle_v = Val_int(angle);
-  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("stampUnder");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
 
-void cpdf_stampExtended(int pdf, int pdf2, int range, int isover,
+void cpdf_stampExtended(int pdf, int pdf2, char* range, int isover,
                         int scale_stamp_to_fit, struct cpdf_position pos,
                         char* relative_to_box) {
   CAMLparam0();
@@ -1419,7 +1508,7 @@ void cpdf_stampExtended(int pdf, int pdf2, int range, int isover,
   fn = *caml_named_value("stampExtended");
   args[0] = Val_int(pdf);
   args[1] = Val_int(pdf2);
-  args[2] = Val_int(range);
+  args[2] = caml_copy_string(range);
   args[3] = Val_int(isover);
   args[4] = Val_int(scale_stamp_to_fit);
   args[5] = caml_copy_double(pos.cpdf_coord1);
@@ -1445,7 +1534,7 @@ int cpdf_combinePages(int under, int over, int scale_to_fit, int underneath) {
   CAMLreturnT(int, Int_val(pdf_v));
 }
 
-void cpdf_addText(int metrics, int pdf, int range, char* text,
+void cpdf_addText(int metrics, int pdf, char* range, char* text,
                   struct cpdf_position pos, double linespacing, int bates,
                   int bates_pad_to, char* font, double fontsize, double r,
                   double g, double b, int underneath, char* relative_to_box,
@@ -1459,7 +1548,7 @@ void cpdf_addText(int metrics, int pdf, int range, char* text,
   fn = *caml_named_value("addText");
   args[0] = Val_bool(metrics);
   args[1] = Val_int(pdf);
-  args[2] = Val_int(range);
+  args[2] = caml_copy_string(range);
   args[3] = caml_copy_string(text);
   args[4] = Val_int(pos.cpdf_anchor);
   args[5] = caml_copy_double(pos.cpdf_coord1);
@@ -1488,7 +1577,7 @@ void cpdf_addText(int metrics, int pdf, int range, char* text,
   CAMLreturn0;
 }
 
-void cpdf_addRectangle(int pdf, int range, double w, double h,
+void cpdf_addRectangle(int pdf, char* range, double w, double h,
                        struct cpdf_position pos, double r, double g, double b,
                        int outline, double linewidth, double opacity,
                        char* relative_to_box, int underneath) {
@@ -1497,7 +1586,7 @@ void cpdf_addRectangle(int pdf, int range, double w, double h,
   CAMLlocalN(args, 15);
   fn = *caml_named_value("addRectangle");
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_double(w);
   args[3] = caml_copy_double(h);
   args[4] = Val_int(pos.cpdf_anchor);
@@ -1516,7 +1605,7 @@ void cpdf_addRectangle(int pdf, int range, double w, double h,
   CAMLreturn0;
 }
 
-void cpdf_addTextSimple(int pdf, int range, char* text,
+void cpdf_addTextSimple(int pdf, char* range, char* text,
                         struct cpdf_position pos, char* font, double fontsize) {
   cpdf_addText(0, /* Add text, rather than collecting metrics */
                pdf, range, text, pos, 1.0,    /* Normal line spacing */
@@ -1535,48 +1624,52 @@ void cpdf_addTextSimple(int pdf, int range, char* text,
                0.0);                          /* Line width */
 }
 
-int cpdf_removeText(int a, int b) {
+void cpdf_removeText(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("removeText");
-  out_v = caml_callback2(fn, av, bv);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("removeText");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturn0;
 }
-int cpdf_textWidth(char* one, char* two) {
+int cpdf_textWidth(char* a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn_v, one_v, two_v, result_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
   fn_v = *caml_named_value("textWidth");
-  one_v = caml_copy_string(one);
-  two_v = caml_copy_string(two);
-  result_v = caml_callback2(fn_v, one_v, two_v);
+  args[0] = caml_copy_string(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_addContent(char* s, int before, int pdf, int range) {
+void cpdf_addContent(char* a0, int a1, int a2, char* a3) {
   CAMLparam0();
-  CAMLlocal2(fn, out);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  args[0] = caml_copy_string(s);
-  args[1] = Val_int(before);
-  args[2] = Val_int(pdf);
-  args[3] = Val_int(range);
-  fn = *caml_named_value("addContent");
-  out = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("addContent");
+  args[0] = caml_copy_string(a0);
+  args[1] = Val_int(a1);
+  args[2] = Val_int(a2);
+  args[3] = caml_copy_string(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
+  updateLastError();
   CAMLreturn0;
 }
-char* cpdf_stampAsXObject(int pdf, int range, int stamp_pdf) {
+char* cpdf_stampAsXObject(int a0, char* a1, int a2) {
   CAMLparam0();
-  CAMLlocal5(pdf_v, range_v, stamp_pdf_v, fn, name_v);
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  stamp_pdf_v = Val_int(stamp_pdf);
-  fn = *caml_named_value("stampAsXObject");
-  name_v = caml_callback3(fn, pdf_v, range_v, stamp_pdf_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("stampAsXObject");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(name_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
 
 /* CHAPTER 9. Multipage facilities */
@@ -1604,126 +1697,133 @@ void cpdf_impose(int pdf, double x, double y, int fit, int columns, int rtl,
   CAMLreturn0;
 }
 
-void cpdf_twoUp(int pdf) {
+void cpdf_twoUp(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("twoUp");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("twoUp");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_twoUpStack(int pdf) {
+void cpdf_twoUpStack(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("twoUpStack");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("twoUpStack");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_chop(int a, int b, int c, int d, int e, int f, int g) {
+void cpdf_chop(int a0, char* a1, int a2, int a3, int a4, int a5, int a6) {
   CAMLparam0();
-  CAMLlocal2(fn_v, out_v);
-  fn_v = *caml_named_value("chop");
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 7);
-  args[0] = Val_int(a);
-  args[1] = Val_int(b);
-  args[2] = Val_int(c);
-  args[3] = Val_int(d);
-  args[4] = Val_int(e);
-  args[5] = Val_int(f);
-  args[6] = Val_int(g);
-  out_v = caml_callbackN(fn_v, 7, args);
+  fn_v = *caml_named_value("chop");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = Val_int(a2);
+  args[3] = Val_int(a3);
+  args[4] = Val_int(a4);
+  args[5] = Val_int(a5);
+  args[6] = Val_int(a6);
+  result_v = caml_callbackN(fn_v, 7, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_chopH(int pdf, int range, int papersize, double scale) {
+void cpdf_chopH(int a0, char* a1, int a2, double a3) {
   CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = Val_int(papersize);
-  args[3] = caml_copy_double(scale);
-  fn = *caml_named_value("chopH");
-  unit = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("chopH");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = Val_int(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_chopV(int pdf, int range, int papersize, double scale) {
+void cpdf_chopV(int a0, char* a1, int a2, double a3) {
   CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = Val_int(papersize);
-  args[3] = caml_copy_double(scale);
-  fn = *caml_named_value("chopV");
-  unit = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("chopV");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = Val_int(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_padBefore(int o, int n) {
+void cpdf_padBefore(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("padBefore");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("padBefore");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_padAfter(int o, int n) {
+void cpdf_padAfter(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("padAfter");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("padAfter");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_padEvery(int o, int n) {
+void cpdf_padEvery(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("padEvery");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("padEvery");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_padMultiple(int o, int n) {
+void cpdf_padMultiple(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("padMultiple");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("padMultiple");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_padMultipleBefore(int o, int n) {
+void cpdf_padMultipleBefore(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("padMultipleBefore");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("padMultipleBefore");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
 
 /* CHAPTER 10. Annotations */
 
-void* cpdf_annotationsJSON(int pdf, int range, char* subtypes,
+void* cpdf_annotationsJSON(int pdf, char* range, char* subtypes,
                            char* subtypes_no, int* retlen) {
   CAMLparam0();
   CAMLlocal2(fn, bytestream);
   CAMLlocalN(args, 4);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_string(subtypes);
   args[3] = caml_copy_string(subtypes_no);
   fn = *caml_named_value("annotationsJSON");
@@ -1731,16 +1831,16 @@ void* cpdf_annotationsJSON(int pdf, int range, char* subtypes,
   updateLastError();
   CAMLreturnT(void*, copy_bytestream(bytestream, retlen, "annotationsJSON"));
 }
-void cpdf_removeAnnotations(int pdf, int range, char* one, char* two) {
+void cpdf_removeAnnotations(int a0, char* a1, char* a2, char* a3) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
   fn_v = *caml_named_value("removeAnnotations");
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_string(one);
-  args[3] = caml_copy_string(two);
-  unit_v = caml_callbackN(fn_v, 4, args);
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  args[3] = caml_copy_string(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -1755,39 +1855,40 @@ void cpdf_setAnnotationsJSON(int pdf, void* data, int len) {
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_flattenAnnotations(int pdf, int range, char* one, char* two) {
+void cpdf_flattenAnnotations(int a0, char* a1, char* a2, char* a3) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
   fn_v = *caml_named_value("flattenAnnotations");
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_string(one);
-  args[3] = caml_copy_string(two);
-  unit_v = caml_callbackN(fn_v, 4, args);
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  args[3] = caml_copy_string(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_copyAnnotations(int pdf, int range, int angle) {
+void cpdf_copyAnnotations(int a0, int a1, char* a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
-  fn = *caml_named_value("copyAnnotations");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  angle_v = Val_int(angle);
-  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("copyAnnotations");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
 
-void cpdf_addRedactionAnnotation(int pdf, int range, double minx, double miny,
+void cpdf_addRedactionAnnotation(int pdf, char* range, double minx, double miny,
                                  double maxx, double maxy, char* overlay,
                                  char* font, double fontsize) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 9);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_double(minx);
   args[3] = caml_copy_double(miny);
   args[4] = caml_copy_double(maxx);
@@ -1803,396 +1904,453 @@ void cpdf_addRedactionAnnotation(int pdf, int range, double minx, double miny,
 
 /* CHAPTER 11. Document Information and Metadata */
 
-int cpdf_isLinearized(char* str) {
+int cpdf_isLinearized(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("isLinearized");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("isLinearized");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_hasObjectStreams(int pdf) {
+int cpdf_hasObjectStreams(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("hasObjectStreams");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("hasObjectStreams");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_id1(int key) {
+char* cpdf_id1(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("id1");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("id1");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_id2(int key) {
+char* cpdf_id2(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("id2");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("id2");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-int cpdf_hasAcroForm(int pdf) {
+int cpdf_hasAcroForm(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("hasAcroForm");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("hasAcroForm");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_startGetSubformats(int pdf) {
+static int cpdf_startGetSubformats(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("startGetSubformats");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("startGetSubformats");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_getSubformat(int key) {
+static char* cpdf_getSubformat(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getSubformat");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getSubformat");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-void cpdf_endGetSubformats() {
+static void cpdf_endGetSubformats(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("endGetSubformats");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_getVersion(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getVersion");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+
+char** cpdf_getSubformats(int pdf, int* n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetSubformats(pdf);
+  char** ss = calloc(count > 0 ? count : 1, sizeof(char*));
+  for (int i = 0; i < count; i++) ss[i] = copy_string(cpdf_getSubformat(i));
+  cpdf_endGetSubformats();
+  ss = pack_strings(ss, count);
+  if (FAILED_SINCE(prior)) {
+    free(ss);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return ss;
 }
-int cpdf_getMajorVersion(int pdf) {
+int cpdf_getVersion(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getMajorVersion");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getVersion");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_getTitle(int key) {
+int cpdf_getMajorVersion(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getTitle");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getMajorVersion");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_getAuthor(int key) {
+char* cpdf_getTitle(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getAuthor");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getTitle");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getSubject(int key) {
+char* cpdf_getAuthor(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getSubject");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getAuthor");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getKeywords(int key) {
+char* cpdf_getSubject(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getKeywords");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getSubject");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getCreator(int key) {
+char* cpdf_getKeywords(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getCreator");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getKeywords");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getProducer(int key) {
+char* cpdf_getCreator(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getProducer");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getCreator");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getCreationDate(int key) {
+char* cpdf_getProducer(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getCreationDate");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getProducer");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getModificationDate(int key) {
+char* cpdf_getCreationDate(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getModificationDate");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getCreationDate");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getTitleXMP(int key) {
+char* cpdf_getModificationDate(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getTitleXMP");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getModificationDate");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getAuthorXMP(int key) {
+char* cpdf_getTitleXMP(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getAuthorXMP");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getTitleXMP");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getSubjectXMP(int key) {
+char* cpdf_getAuthorXMP(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getSubjectXMP");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getAuthorXMP");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getKeywordsXMP(int key) {
+char* cpdf_getSubjectXMP(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getKeywordsXMP");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getSubjectXMP");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getCreatorXMP(int key) {
+char* cpdf_getKeywordsXMP(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getCreatorXMP");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getKeywordsXMP");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getProducerXMP(int key) {
+char* cpdf_getCreatorXMP(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getProducerXMP");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getCreatorXMP");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getCreationDateXMP(int key) {
+char* cpdf_getProducerXMP(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getCreationDateXMP");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getProducerXMP");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getModificationDateXMP(int key) {
+char* cpdf_getCreationDateXMP(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getModificationDateXMP");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getCreationDateXMP");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-void cpdf_setTitle(int pdf, char* s) {
+char* cpdf_getModificationDateXMP(int a0) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setTitle");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getModificationDateXMP");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturn0;
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-void cpdf_setAuthor(int pdf, char* s) {
+void cpdf_setTitle(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setAuthor");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
-  updateLastError();
-  CAMLreturn0;
-}
-void cpdf_setSubject(int pdf, char* s) {
-  CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setSubject");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
-  updateLastError();
-  CAMLreturn0;
-}
-void cpdf_setKeywords(int pdf, char* s) {
-  CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setKeywords");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
-  updateLastError();
-  CAMLreturn0;
-}
-void cpdf_setCreator(int pdf, char* s) {
-  CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setCreator");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setTitle");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setProducer(int pdf, char* s) {
+void cpdf_setAuthor(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setProducer");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setAuthor");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setCreationDate(int pdf, char* s) {
+void cpdf_setSubject(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setCreationDate");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setSubject");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setModificationDate(int pdf, char* s) {
+void cpdf_setKeywords(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setModificationDate");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setKeywords");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setTitleXMP(int pdf, char* s) {
+void cpdf_setCreator(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setTitleXMP");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setCreator");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setAuthorXMP(int pdf, char* s) {
+void cpdf_setProducer(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setAuthorXMP");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setProducer");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setSubjectXMP(int pdf, char* s) {
+void cpdf_setCreationDate(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setSubjectXMP");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setCreationDate");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setKeywordsXMP(int pdf, char* s) {
+void cpdf_setModificationDate(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setKeywordsXMP");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setModificationDate");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setCreatorXMP(int pdf, char* s) {
+void cpdf_setTitleXMP(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setCreatorXMP");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setTitleXMP");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setProducerXMP(int pdf, char* s) {
+void cpdf_setAuthorXMP(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setProducerXMP");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setAuthorXMP");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setCreationDateXMP(int pdf, char* s) {
+void cpdf_setSubjectXMP(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setCreationDateXMP");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setSubjectXMP");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setModificationDateXMP(int pdf, char* s) {
+void cpdf_setKeywordsXMP(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setModificationDateXMP");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setKeywordsXMP");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_setCreatorXMP(int a0, char* a1) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setCreatorXMP");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_setProducerXMP(int a0, char* a1) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setProducerXMP");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_setCreationDateXMP(int a0, char* a1) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setCreationDateXMP");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_setModificationDateXMP(int a0, char* a1) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setModificationDateXMP");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -2247,37 +2405,39 @@ char* cpdf_dateStringOfComponents(int year, int month, int day, int hour,
   CAMLreturnT(char*, (char*)String_val(string_out));
 }
 
-int cpdf_getPageRotation(int a, int b) {
+int cpdf_getPageRotation(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("getPageRotation");
-  out_v = caml_callback2(fn, av, bv);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("getPageRotation");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_numAnnots(int a, int b) {
+int cpdf_numAnnots(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("numAnnots");
-  out_v = caml_callback2(fn, av, bv);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("numAnnots");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_hasBox(int pdf, int pagenumber, char* boxname) {
+int cpdf_hasBox(int a0, int a1, char* a2) {
   CAMLparam0();
-  CAMLlocal4(fn, pdf_v, pagenumber_v, boxname_v);
-  CAMLlocal1(out_v);
-  fn = *caml_named_value("hasBox");
-  pdf_v = Val_int(pdf);
-  pagenumber_v = Val_int(pagenumber);
-  boxname_v = caml_copy_string(boxname);
-  out_v = caml_callback3(fn, pdf_v, pagenumber_v, boxname_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("hasBox");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
 void cpdf_getMediaBox(int pdf, int pagenumber, double* minx, double* maxx,
                       double* miny, double* maxy) {
@@ -2379,83 +2539,83 @@ void cpdf_getBleedBox(int pdf, int pagenumber, double* minx, double* maxx,
   *maxy = Double_val(maxy_v);
   CAMLreturn0;
 }
-void cpdf_setMediabox(int pdf, int range, double minx, double maxx, double miny,
-                      double maxy) {
+void cpdf_setMediabox(int a0, char* a1, double a2, double a3, double a4,
+                      double a5) {
   CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 6);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(minx);
-  args[3] = caml_copy_double(maxx);
-  args[4] = caml_copy_double(miny);
-  args[5] = caml_copy_double(maxy);
-  fn = *caml_named_value("setMediabox");
-  unit = caml_callbackN(fn, 6, args);
+  fn_v = *caml_named_value("setMediabox");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  args[4] = caml_copy_double(a4);
+  args[5] = caml_copy_double(a5);
+  result_v = caml_callbackN(fn_v, 6, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setCropBox(int pdf, int range, double minx, double maxx, double miny,
-                     double maxy) {
+void cpdf_setCropBox(int a0, char* a1, double a2, double a3, double a4,
+                     double a5) {
   CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 6);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(minx);
-  args[3] = caml_copy_double(maxx);
-  args[4] = caml_copy_double(miny);
-  args[5] = caml_copy_double(maxy);
-  fn = *caml_named_value("setCropBox");
-  unit = caml_callbackN(fn, 6, args);
+  fn_v = *caml_named_value("setCropBox");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  args[4] = caml_copy_double(a4);
+  args[5] = caml_copy_double(a5);
+  result_v = caml_callbackN(fn_v, 6, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setTrimBox(int pdf, int range, double minx, double maxx, double miny,
-                     double maxy) {
+void cpdf_setTrimBox(int a0, char* a1, double a2, double a3, double a4,
+                     double a5) {
   CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 6);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(minx);
-  args[3] = caml_copy_double(maxx);
-  args[4] = caml_copy_double(miny);
-  args[5] = caml_copy_double(maxy);
-  fn = *caml_named_value("setTrimBox");
-  unit = caml_callbackN(fn, 6, args);
+  fn_v = *caml_named_value("setTrimBox");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  args[4] = caml_copy_double(a4);
+  args[5] = caml_copy_double(a5);
+  result_v = caml_callbackN(fn_v, 6, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setArtBox(int pdf, int range, double minx, double maxx, double miny,
-                    double maxy) {
+void cpdf_setArtBox(int a0, char* a1, double a2, double a3, double a4,
+                    double a5) {
   CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 6);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(minx);
-  args[3] = caml_copy_double(maxx);
-  args[4] = caml_copy_double(miny);
-  args[5] = caml_copy_double(maxy);
-  fn = *caml_named_value("setArtBox");
-  unit = caml_callbackN(fn, 6, args);
+  fn_v = *caml_named_value("setArtBox");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  args[4] = caml_copy_double(a4);
+  args[5] = caml_copy_double(a5);
+  result_v = caml_callbackN(fn_v, 6, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setBleedBox(int pdf, int range, double minx, double maxx, double miny,
-                      double maxy) {
+void cpdf_setBleedBox(int a0, char* a1, double a2, double a3, double a4,
+                      double a5) {
   CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 6);
-  CAMLlocal2(unit, fn);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
-  args[2] = caml_copy_double(minx);
-  args[3] = caml_copy_double(maxx);
-  args[4] = caml_copy_double(miny);
-  args[5] = caml_copy_double(maxy);
-  fn = *caml_named_value("setBleedBox");
-  unit = caml_callbackN(fn, 6, args);
+  fn_v = *caml_named_value("setBleedBox");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  args[4] = caml_copy_double(a4);
+  args[5] = caml_copy_double(a5);
+  result_v = caml_callbackN(fn_v, 6, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -2480,241 +2640,266 @@ void* cpdf_pageInfoJSON(int pdf, int* retlen) {
   *retlen = size;
   CAMLreturnT(void*, memory);
 }
-void cpdf_markTrapped(int pdf) {
+void cpdf_markTrapped(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("markTrapped");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("markTrapped");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_markUntrapped(int pdf) {
+void cpdf_markUntrapped(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("markUntrapped");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("markUntrapped");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_markTrappedXMP(int pdf) {
+void cpdf_markTrappedXMP(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("markTrappedXMP");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("markTrappedXMP");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_markUntrappedXMP(int pdf) {
+void cpdf_markUntrappedXMP(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("markUntrappedXMP");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("markUntrappedXMP");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setPageLayout(int o, int n) {
+void cpdf_setPageLayout(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("setPageLayout");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setPageLayout");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_getPageLayout(int pdf) {
+int cpdf_getPageLayout(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getPageLayout");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getPageLayout");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_setPageMode(int o, int n) {
+void cpdf_setPageMode(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("setPageMode");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
-  updateLastError();
-  CAMLreturn0;
-}
-int cpdf_getPageMode(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getPageMode");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_getHideToolbar(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getHideToolbar");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-void cpdf_hideToolbar(int o, int n) {
-  CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("hideToolbar");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setPageMode");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_getHideMenubar(int pdf) {
+int cpdf_getPageMode(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getHideMenubar");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getPageMode");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_hideMenubar(int o, int n) {
+int cpdf_getHideToolbar(int a0) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("hideMenubar");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getHideToolbar");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturn0;
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_getHideWindowUi(int pdf) {
+void cpdf_hideToolbar(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getHideWindowUi");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-void cpdf_hideWindowUi(int o, int n) {
-  CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("hideWindowUi");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("hideToolbar");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_getFitWindow(int pdf) {
+int cpdf_getHideMenubar(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getFitWindow");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getHideMenubar");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_fitWindow(int o, int n) {
+void cpdf_hideMenubar(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("fitWindow");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
-  updateLastError();
-  CAMLreturn0;
-}
-int cpdf_getCenterWindow(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getCenterWindow");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-void cpdf_centerWindow(int o, int n) {
-  CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("centerWindow");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("hideMenubar");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_getDisplayDocTitle(int pdf) {
+int cpdf_getHideWindowUi(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getDisplayDocTitle");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getHideWindowUi");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_displayDocTitle(int o, int n) {
+void cpdf_hideWindowUi(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("displayDocTitle");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
-  updateLastError();
-  CAMLreturn0;
-}
-void cpdf_openAtPage(int pdf, int range, int angle) {
-  CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
-  fn = *caml_named_value("openAtPage");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  angle_v = Val_int(angle);
-  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("hideWindowUi");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_openAtPageCustom(int pdf, char* s) {
+int cpdf_getFitWindow(int a0) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("openAtPageCustom");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getFitWindow");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+void cpdf_fitWindow(int a0, int a1) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("fitWindow");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_getNonFullScreenPageMode(int pdf) {
+int cpdf_getCenterWindow(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getNonFullScreenPageMode");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getCenterWindow");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_nonFullScreenPageMode(int o, int n) {
+void cpdf_centerWindow(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("nonFullScreenPageMode");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("centerWindow");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setMetadataFromFile(int pdf, char* s) {
+int cpdf_getDisplayDocTitle(int a0) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setMetadataFromFile");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getDisplayDocTitle");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+void cpdf_displayDocTitle(int a0, int a1) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("displayDocTitle");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_openAtPage(int a0, int a1, int a2) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("openAtPage");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_openAtPageCustom(int a0, char* a1) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("openAtPageCustom");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
+  updateLastError();
+  CAMLreturn0;
+}
+int cpdf_getNonFullScreenPageMode(int a0) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getNonFullScreenPageMode");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+void cpdf_nonFullScreenPageMode(int a0, int a1) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("nonFullScreenPageMode");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_setMetadataFromFile(int a0, char* a1) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setMetadataFromFile");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -2750,121 +2935,154 @@ void* cpdf_getMetadata(int pdf, int* retlen) {
   *retlen = size;
   CAMLreturnT(void*, memory);
 }
-void cpdf_removeMetadata(int pdf) {
+void cpdf_removeMetadata(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeMetadata");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeMetadata");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_createMetadata(int pdf) {
+void cpdf_createMetadata(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("createMetadata");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("createMetadata");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setMetadataDate(int pdf, char* s) {
+void cpdf_setMetadataDate(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setMetadataDate");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setMetadataDate");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_addPageLabels(int pdf, enum cpdf_pageLabelStyle style, char* prefix,
-                        int offset, int range, int progress) {
+void cpdf_addPageLabels(int a0, int a1, char* a2, int a3, char* a4, int a5) {
   CAMLparam0();
-  CAMLlocal2(fn, out_v);
-  fn = *caml_named_value("addPageLabels");
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 6);
-  args[0] = Val_int(pdf);
-  args[1] = Val_int(style);
-  args[2] = caml_copy_string(prefix);
-  args[3] = Val_int(offset);
-  args[4] = Val_int(range);
-  args[5] = Val_int(progress);
-  out_v = caml_callbackN(fn, 6, args);
+  fn_v = *caml_named_value("addPageLabels");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  args[2] = caml_copy_string(a2);
+  args[3] = Val_int(a3);
+  args[4] = caml_copy_string(a4);
+  args[5] = Val_int(a5);
+  result_v = caml_callbackN(fn_v, 6, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removePageLabels(int pdf) {
+void cpdf_removePageLabels(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removePageLabels");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removePageLabels");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_startGetPageLabels(int pdf) {
+static int cpdf_startGetPageLabels(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("startGetPageLabels");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("startGetPageLabels");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_endGetPageLabels() {
+static void cpdf_endGetPageLabels(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("endGetPageLabels");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_getPageLabelOffset(int pdf) {
+static int cpdf_getPageLabelOffset(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getPageLabelOffset");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getPageLabelOffset");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_getPageLabelStyle(int pdf) {
+static int cpdf_getPageLabelStyle(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getPageLabelStyle");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getPageLabelStyle");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_getPageLabelRange(int pdf) {
+static int cpdf_getPageLabelRange(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getPageLabelRange");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getPageLabelRange");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_getPageLabelPrefix(int key) {
+static char* cpdf_getPageLabelPrefix(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getPageLabelPrefix");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getPageLabelPrefix");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getPageLabelStringForPage(int a, int b) {
+
+struct cpdf_pageLabel* cpdf_getPageLabels(int pdf, int* n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetPageLabels(pdf);
+  struct cpdf_pageLabel* ls = calloc(count > 0 ? count : 1, sizeof(*ls));
+  for (int i = 0; i < count; i++) {
+    ls[i].style = cpdf_getPageLabelStyle(i);
+    ls[i].prefix = copy_string(cpdf_getPageLabelPrefix(i));
+    /* NB the OCaml getPageLabelOffset gives the start page, and
+     * getPageLabelRange the start value. */
+    ls[i].startpage = cpdf_getPageLabelOffset(i);
+    ls[i].startvalue = cpdf_getPageLabelRange(i);
+  }
+  cpdf_endGetPageLabels();
+  const struct packfield f[] = {{offsetof(struct cpdf_pageLabel, prefix), -1}};
+  ls = pack(ls, count, sizeof(*ls), f, 1);
+  if (FAILED_SINCE(prior)) {
+    free(ls);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return ls;
+}
+char* cpdf_getPageLabelStringForPage(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, a_v, b_v, out);
-  fn = *caml_named_value("getPageLabelStringForPage");
-  a_v = Val_int(a);
-  b_v = Val_int(b);
-  out = caml_callback2(fn, a_v, b_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("getPageLabelStringForPage");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
 void* cpdf_compositionJSON(int filesize, int pdf, int* retlen) {
   CAMLparam0();
@@ -2888,31 +3106,34 @@ void* cpdf_compositionJSON(int filesize, int pdf, int* retlen) {
   *retlen = size;
   CAMLreturnT(void*, memory);
 }
-void cpdf_setLanguage(int pdf, char* s) {
+void cpdf_setLanguage(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("setLanguage");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setLanguage");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-char* cpdf_getLanguage(int key) {
+char* cpdf_getLanguage(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getLanguage");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getLanguage");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-void cpdf_removeAllMetadata(int pdf) {
+void cpdf_removeAllMetadata(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeAllMetadata");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeAllMetadata");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -2951,24 +3172,26 @@ void* cpdf_signatureInfoJSON(int pdf, int* retlen) {
 
 /* CHAPTER 12. File Attachments */
 
-void cpdf_attachFile(char* filename, int pdf) {
+void cpdf_attachFile(char* a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, filename_v, pdf_v);
-  fn = *caml_named_value("attachFile");
-  filename_v = caml_copy_string(filename);
-  pdf_v = Val_int(pdf);
-  unit = caml_callback2(fn, filename_v, pdf_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("attachFile");
+  args[0] = caml_copy_string(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_attachFileToPage(char* filename, int pdf, int pagenumber) {
+void cpdf_attachFileToPage(char* a0, int a1, int a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, filename_v, pdf_v, pagenumber_v);
-  fn = *caml_named_value("attachFileToPage");
-  filename_v = caml_copy_string(filename);
-  pdf_v = Val_int(pdf);
-  pagenumber_v = Val_int(pagenumber);
-  unit = caml_callback3(fn, filename_v, pdf_v, pagenumber_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("attachFileToPage");
+  args[0] = caml_copy_string(a0);
+  args[1] = Val_int(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -3004,52 +3227,55 @@ void cpdf_attachFileToPageFromMemory(void* data, int length, char* filename,
   CAMLreturn0;
 }
 
-void cpdf_removeAttachedFiles(int pdf) {
+void cpdf_removeAttachedFiles(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeAttachedFiles");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeAttachedFiles");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_startGetAttachments(int pdf) {
+static void cpdf_startGetAttachments(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("startGetAttachments");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("startGetAttachments");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_numberGetAttachments(void) {
+static int cpdf_numberGetAttachments(void) {
   CAMLparam0();
-  CAMLlocal3(f_v, unit_v, int_v);
-  f_v = *caml_named_value("numberGetAttachments");
-  unit_v = Val_unit;
-  int_v = caml_callback(f_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
+  fn_v = *caml_named_value("numberGetAttachments");
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
-  CAMLreturnT(int, Int_val(int_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_getAttachmentName(int key) {
+static char* cpdf_getAttachmentName(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getAttachmentName");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getAttachmentName");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-int cpdf_getAttachmentPage(int pdf) {
+static int cpdf_getAttachmentPage(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getAttachmentPage");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getAttachmentPage");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-void* cpdf_getAttachmentData(int pdf, int* retlen) {
+static void* cpdf_getAttachmentData(int pdf, int* retlen) {
   CAMLparam0();
   CAMLlocal3(fn, bytestream, pdf_v);
   fn = *caml_named_value("getAttachmentData");
@@ -3070,23 +3296,62 @@ void* cpdf_getAttachmentData(int pdf, int* retlen) {
   *retlen = size;
   CAMLreturnT(void*, memory);
 }
-char* cpdf_getAttachmentDescription(int key) {
+static char* cpdf_getAttachmentDescription(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getAttachmentDescription");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getAttachmentDescription");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getAttachmentRelationship(int key) {
+static char* cpdf_getAttachmentRelationship(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getAttachmentRelationship");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getAttachmentRelationship");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
+}
+static void cpdf_endGetAttachments(void) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  fn_v = *caml_named_value("endGetAttachments");
+  result_v = caml_callback(fn_v, Val_unit);
+  updateLastError();
+  CAMLreturn0;
+}
+
+struct cpdf_attachment* cpdf_getAttachments(int pdf, int* n) {
+  int prior = cpdf_lastError;
+  cpdf_startGetAttachments(pdf);
+  int count = cpdf_numberGetAttachments();
+  struct cpdf_attachment* as = calloc(count > 0 ? count : 1, sizeof(*as));
+  for (int i = 0; i < count; i++) {
+    as[i].name = copy_string(cpdf_getAttachmentName(i));
+    as[i].page = cpdf_getAttachmentPage(i);
+    as[i].description = copy_string(cpdf_getAttachmentDescription(i));
+    as[i].relationship = copy_string(cpdf_getAttachmentRelationship(i));
+    as[i].data = cpdf_getAttachmentData(i, &as[i].length);
+  }
+  cpdf_endGetAttachments();
+  const struct packfield f[] = {
+      {offsetof(struct cpdf_attachment, name), -1},
+      {offsetof(struct cpdf_attachment, description), -1},
+      {offsetof(struct cpdf_attachment, relationship), -1},
+      {offsetof(struct cpdf_attachment, data),
+       offsetof(struct cpdf_attachment, length)}};
+  as = pack(as, count, sizeof(*as), f, 4);
+  if (FAILED_SINCE(prior)) {
+    free(as);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return as;
 }
 
 void cpdf_attachFileExtended(char* filename, int pdf, int pagenumber,
@@ -3104,195 +3369,266 @@ void cpdf_attachFileExtended(char* filename, int pdf, int pagenumber,
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_endGetAttachments() {
-  CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
-  fn_v = *caml_named_value("endGetAttachments");
-  unit_v = caml_callback(fn_v, Val_unit);
-  updateLastError();
-  CAMLreturn0;
-}
 
 /* CHAPTER 13. Images */
 
-int cpdf_startGetImages(int a, int b) {
+static int cpdf_startGetImages(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("startGetImages");
-  out_v = caml_callback2(fn, av, bv);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_getImageObjNum(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getImageObjNum");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-char* cpdf_getImagePages(int key) {
-  CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getImagePages");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
-  updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
-}
-char* cpdf_getImageName(int key) {
-  CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getImageName");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
-  updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
-}
-int cpdf_getImageWidth(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getImageWidth");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_getImageHeight(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getImageHeight");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_getImageSize(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getImageSize");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-int cpdf_getImageBPC(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getImageBPC");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
-}
-char* cpdf_getImageColSpace(int key) {
-  CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getImageColSpace");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
-  updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
-}
-char* cpdf_getImageFilter(int key) {
-  CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getImageFilter");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
-  updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
-}
-void cpdf_endGetImages() {
-  CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
-  fn_v = *caml_named_value("endGetImages");
-  unit_v = caml_callback(fn_v, Val_unit);
-  updateLastError();
-  CAMLreturn0;
-}
-int cpdf_startGetImageResolution(int pdf, double res, int inline_images) {
-  CAMLparam0();
-  CAMLlocal2(fn, result_v);
-  fn = *caml_named_value("startGetImageResolution");
-  result_v = caml_callback3(fn, Val_int(pdf), caml_copy_double(res),
-                            Val_bool(inline_images));
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("startGetImages");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_getImageResolutionPageNumber(int pdf) {
+static int cpdf_getImageObjNum(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getImageResolutionPageNumber");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageObjNum");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_getImageResolutionImageName(int key) {
+static char* cpdf_getImagePages(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getImageResolutionImageName");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImagePages");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-int cpdf_getImageResolutionXPixels(int pdf) {
+static char* cpdf_getImageName(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getImageResolutionXPixels");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageName");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-int cpdf_getImageResolutionYPixels(int pdf) {
+static int cpdf_getImageWidth(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getImageResolutionYPixels");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageWidth");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-double cpdf_getImageResolutionXRes(int serial) {
+static int cpdf_getImageHeight(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, serial_v, out_v);
-  fn = *caml_named_value("getImageResolutionXRes");
-  serial_v = Val_int(serial);
-  out_v = caml_callback(fn, serial_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageHeight");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Double_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-double cpdf_getImageResolutionYRes(int serial) {
+static int cpdf_getImageSize(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, serial_v, out_v);
-  fn = *caml_named_value("getImageResolutionYRes");
-  serial_v = Val_int(serial);
-  out_v = caml_callback(fn, serial_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageSize");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Double_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_getImageResolutionObjNum(int pdf) {
+static int cpdf_getImageBPC(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getImageResolutionObjNum");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageBPC");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_endGetImageResolution() {
+static char* cpdf_getImageColSpace(int a0) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
-  fn_v = *caml_named_value("endGetImageResolution");
-  unit_v = caml_callback(fn_v, Val_unit);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageColSpace");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(char*, (char*)String_val(result_v));
+}
+static char* cpdf_getImageFilter(int a0) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageFilter");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(char*, (char*)String_val(result_v));
+}
+static void cpdf_endGetImages(void) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  fn_v = *caml_named_value("endGetImages");
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
+}
+
+struct cpdf_image* cpdf_getImages(int pdf, int inline_images, int* n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetImages(pdf, inline_images);
+  struct cpdf_image* is = calloc(count > 0 ? count : 1, sizeof(*is));
+  for (int i = 0; i < count; i++) {
+    is[i].objnum = cpdf_getImageObjNum(i);
+    is[i].pages = copy_string(cpdf_getImagePages(i));
+    is[i].name = copy_string(cpdf_getImageName(i));
+    is[i].width = cpdf_getImageWidth(i);
+    is[i].height = cpdf_getImageHeight(i);
+    is[i].size = cpdf_getImageSize(i);
+    is[i].bpc = cpdf_getImageBPC(i);
+    is[i].colspace = copy_string(cpdf_getImageColSpace(i));
+    is[i].filter = copy_string(cpdf_getImageFilter(i));
+  }
+  cpdf_endGetImages();
+  const struct packfield f[] = {{offsetof(struct cpdf_image, pages), -1},
+                                {offsetof(struct cpdf_image, name), -1},
+                                {offsetof(struct cpdf_image, colspace), -1},
+                                {offsetof(struct cpdf_image, filter), -1}};
+  is = pack(is, count, sizeof(*is), f, 4);
+  if (FAILED_SINCE(prior)) {
+    free(is);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return is;
+}
+
+static int cpdf_startGetImageResolution(int a0, double a1, int a2) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("startGetImageResolution");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+static int cpdf_getImageResolutionPageNumber(int a0) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageResolutionPageNumber");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+static char* cpdf_getImageResolutionImageName(int a0) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageResolutionImageName");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(char*, (char*)String_val(result_v));
+}
+static int cpdf_getImageResolutionXPixels(int a0) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageResolutionXPixels");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+static int cpdf_getImageResolutionYPixels(int a0) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageResolutionYPixels");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+static double cpdf_getImageResolutionXRes(int a0) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageResolutionXRes");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(double, Double_val(result_v));
+}
+static double cpdf_getImageResolutionYRes(int a0) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageResolutionYRes");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(double, Double_val(result_v));
+}
+static int cpdf_getImageResolutionObjNum(int a0) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getImageResolutionObjNum");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+static void cpdf_endGetImageResolution(void) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  fn_v = *caml_named_value("endGetImageResolution");
+  result_v = caml_callback(fn_v, Val_unit);
+  updateLastError();
+  CAMLreturn0;
+}
+
+struct cpdf_imageResolution* cpdf_getImageResolution(int pdf, double min_res,
+                                                     int inline_images,
+                                                     int* n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetImageResolution(pdf, min_res, inline_images);
+  struct cpdf_imageResolution* rs = calloc(count > 0 ? count : 1, sizeof(*rs));
+  for (int i = 0; i < count; i++) {
+    rs[i].page = cpdf_getImageResolutionPageNumber(i);
+    rs[i].name = copy_string(cpdf_getImageResolutionImageName(i));
+    rs[i].xpixels = cpdf_getImageResolutionXPixels(i);
+    rs[i].ypixels = cpdf_getImageResolutionYPixels(i);
+    rs[i].xres = cpdf_getImageResolutionXRes(i);
+    rs[i].yres = cpdf_getImageResolutionYRes(i);
+    rs[i].objnum = cpdf_getImageResolutionObjNum(i);
+  }
+  cpdf_endGetImageResolution();
+  const struct packfield f[] = {
+      {offsetof(struct cpdf_imageResolution, name), -1}};
+  rs = pack(rs, count, sizeof(*rs), f, 1);
+  if (FAILED_SINCE(prior)) {
+    free(rs);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return rs;
 }
 void* cpdf_imageResolutionJSON(int pdf, int* retlen, double res,
                                int inline_images) {
@@ -3327,13 +3663,13 @@ void* cpdf_imagesJSON(int filesize, int pdf, int* retlen) {
   *retlen = size;
   CAMLreturnT(void*, memory);
 }
-void cpdf_extractImages(int pdf, int range, char* spec, int merge_masks,
+void cpdf_extractImages(int pdf, char* range, char* spec, int merge_masks,
                         int inline_images) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 5);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_string(spec);
   args[3] = Val_bool(merge_masks);
   args[4] = Val_bool(inline_images);
@@ -3358,7 +3694,7 @@ void cpdf_extractSingleImage(int pdf, int objnum, char* filename,
   CAMLreturn0;
 }
 
-void cpdf_processImages(int pdf, int range, double jpeg_quality,
+void cpdf_processImages(int pdf, char* range, double jpeg_quality,
                         double jpeg_quality_lossless,
                         double jpeg2000_quality_lossless, char* onebppmethod,
                         double dpi_threshold, double resample_factor,
@@ -3368,7 +3704,7 @@ void cpdf_processImages(int pdf, int range, double jpeg_quality,
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 11);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_double(jpeg_quality);
   args[3] = caml_copy_double(jpeg_quality_lossless);
   args[4] = caml_copy_double(jpeg2000_quality_lossless);
@@ -3384,12 +3720,12 @@ void cpdf_processImages(int pdf, int range, double jpeg_quality,
   CAMLreturn0;
 }
 
-void cpdf_rasterize(int pdf, int range, char* device, double resolution) {
+void cpdf_rasterize(int pdf, char* range, char* device, double resolution) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 4);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_string(device);
   args[3] = caml_copy_double(resolution);
   fn = *caml_named_value("rasterize");
@@ -3398,13 +3734,13 @@ void cpdf_rasterize(int pdf, int range, char* device, double resolution) {
   CAMLreturn0;
 }
 
-void cpdf_outputImages(int pdf, int range, char* spec, char* device,
+void cpdf_outputImages(int pdf, char* range, char* spec, char* device,
                        double resolution) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 5);
   args[0] = Val_int(pdf);
-  args[1] = Val_int(range);
+  args[1] = caml_copy_string(range);
   args[2] = caml_copy_string(spec);
   args[3] = caml_copy_string(device);
   args[4] = caml_copy_double(resolution);
@@ -3416,67 +3752,96 @@ void cpdf_outputImages(int pdf, int range, char* spec, char* device,
 
 /* CHAPTER 14. Fonts */
 
-void cpdf_startGetFontInfo(int pdf) {
+static void cpdf_startGetFontInfo(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("startGetFontInfo");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("startGetFontInfo");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_numberFonts(void) {
+static int cpdf_numberFonts(void) {
   CAMLparam0();
-  CAMLlocal3(f_v, unit_v, int_v);
-  f_v = *caml_named_value("numberFonts");
-  unit_v = Val_unit;
-  int_v = caml_callback(f_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
+  fn_v = *caml_named_value("numberFonts");
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
-  CAMLreturnT(int, Int_val(int_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_getFontPage(int pdf) {
+static int cpdf_getFontPage(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("getFontPage");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getFontPage");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_getFontName(int key) {
+static char* cpdf_getFontName(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getFontName");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getFontName");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getFontType(int key) {
+static char* cpdf_getFontType(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getFontType");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getFontType");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-char* cpdf_getFontEncoding(int key) {
+static char* cpdf_getFontEncoding(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("getFontEncoding");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("getFontEncoding");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-void cpdf_endGetFontInfo() {
+static void cpdf_endGetFontInfo(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("endGetFontInfo");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
+}
+
+struct cpdf_font* cpdf_getFonts(int pdf, int* n) {
+  int prior = cpdf_lastError;
+  cpdf_startGetFontInfo(pdf);
+  int count = cpdf_numberFonts();
+  struct cpdf_font* fs = calloc(count > 0 ? count : 1, sizeof(*fs));
+  for (int i = 0; i < count; i++) {
+    fs[i].page = cpdf_getFontPage(i);
+    fs[i].name = copy_string(cpdf_getFontName(i));
+    fs[i].type = copy_string(cpdf_getFontType(i));
+    fs[i].encoding = copy_string(cpdf_getFontEncoding(i));
+  }
+  cpdf_endGetFontInfo();
+  const struct packfield f[] = {{offsetof(struct cpdf_font, name), -1},
+                                {offsetof(struct cpdf_font, type), -1},
+                                {offsetof(struct cpdf_font, encoding), -1}};
+  fs = pack(fs, count, sizeof(*fs), f, 3);
+  if (FAILED_SINCE(prior)) {
+    free(fs);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return fs;
 }
 void* cpdf_fontsJSON(int pdf, int* retlen) {
   CAMLparam0();
@@ -3499,48 +3864,50 @@ void* cpdf_fontsJSON(int pdf, int* retlen) {
   *retlen = size;
   CAMLreturnT(void*, memory);
 }
-void cpdf_removeFonts(int pdf) {
+void cpdf_removeFonts(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeFonts");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeFonts");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_copyFont(int from_pdf, int to_pdf, int range, int pagenumber,
-                   char* fontname) {
+void cpdf_copyFont(int a0, int a1, char* a2, int a3, char* a4) {
   CAMLparam0();
-  CAMLlocal2(fn_v, out_v);
-  fn_v = *caml_named_value("copyFont");
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 5);
-  args[0] = Val_int(from_pdf);
-  args[1] = Val_int(to_pdf);
-  args[2] = Val_int(range);
-  args[3] = Val_int(pagenumber);
-  args[4] = caml_copy_string(fontname);
-  out_v = caml_callbackN(fn_v, 5, args);
+  fn_v = *caml_named_value("copyFont");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  args[2] = caml_copy_string(a2);
+  args[3] = Val_int(a3);
+  args[4] = caml_copy_string(a4);
+  result_v = caml_callbackN(fn_v, 5, args);
   updateLastError();
   CAMLreturn0;
 }
 
 /* CHAPTER 15. PDF and JSON */
 
-void cpdf_JSONUTF8(int pdf) {
+void cpdf_JSONUTF8(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("JSONUTF8");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("JSONUTF8");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setProcessStructTrees(int pdf) {
+void cpdf_setProcessStructTrees(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("setProcessStructTrees");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("setProcessStructTrees");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -3587,14 +3954,15 @@ void* cpdf_outputJSONMemory(int pdf, int parse_content, int no_stream_data,
   CAMLreturnT(void*, memory);
 }
 
-int cpdf_fromJSON(char* str) {
+int cpdf_fromJSON(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("fromJSON");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("fromJSON");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out));
+  CAMLreturnT(int, Int_val(result_v));
 }
 
 int cpdf_fromJSONMemory(void* data, int len) {
@@ -3608,13 +3976,13 @@ int cpdf_fromJSONMemory(void* data, int len) {
   CAMLreturnT(int, Int_val(pdf_v));
 }
 
-void* cpdf_pageContentJSON(int filesize, int pdf, int* retlen) {
+void* cpdf_pageContentJSON(int pdf, char* str, int* retlen) {
   CAMLparam0();
-  CAMLlocal4(fn, filesize_v, bytestream, pdf_v);
+  CAMLlocal4(fn, bytestream, pdf_v, str_v);
   fn = *caml_named_value("pageContentJSON");
   pdf_v = Val_int(pdf);
-  filesize_v = Val_int(filesize);
-  bytestream = caml_callback2(fn, filesize_v, pdf_v);
+  str_v = caml_copy_string(str);
+  bytestream = caml_callback2(fn, pdf_v, str_v);
   updateLastError();
   char* memory = NULL;
   int size = Caml_ba_array_val(bytestream)->dim[0];
@@ -3633,102 +4001,128 @@ void* cpdf_pageContentJSON(int filesize, int pdf, int* retlen) {
 
 /* CHAPTER 16. Optional Content Groups */
 
-int cpdf_startGetOCGList(int pdf) {
+static int cpdf_startGetOCGList(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("startGetOCGList");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("startGetOCGList");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-char* cpdf_OCGListEntry(int key) {
+static char* cpdf_OCGListEntry(int a0) {
   CAMLparam0();
-  CAMLlocal3(f, key_v, out_v);
-  f = *caml_named_value("OCGListEntry");
-  key_v = Val_int(key);
-  out_v = caml_callback(f, key_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("OCGListEntry");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(char*, (char*)String_val(out_v));
+  CAMLreturnT(char*, (char*)String_val(result_v));
 }
-void cpdf_endGetOCGList() {
+static void cpdf_endGetOCGList(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("endGetOCGList");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_OCGCoalesce(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("OCGCoalesce");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
-  updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+
+char** cpdf_getOCGList(int pdf, int* n) {
+  int prior = cpdf_lastError;
+  int count = cpdf_startGetOCGList(pdf);
+  char** ss = calloc(count > 0 ? count : 1, sizeof(char*));
+  for (int i = 0; i < count; i++) ss[i] = copy_string(cpdf_OCGListEntry(i));
+  cpdf_endGetOCGList();
+  ss = pack_strings(ss, count);
+  if (FAILED_SINCE(prior)) {
+    free(ss);
+    *n = 0;
+    return NULL;
+  }
+  *n = count;
+  return ss;
 }
-void cpdf_OCGRename(int pdf, char* f, char* t) {
+int cpdf_OCGCoalesce(int a0) {
   CAMLparam0();
-  CAMLlocal5(pdf_v, unit_v, fn, f_v, t_v);
-  pdf_v = Val_int(pdf);
-  fn = *caml_named_value("OCGRename");
-  f_v = caml_copy_string(f);
-  t_v = caml_copy_string(t);
-  unit_v = caml_callback3(fn, pdf_v, f_v, t_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("OCGCoalesce");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+void cpdf_OCGRename(int a0, char* a1, char* a2) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("OCGRename");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
+  updateLastError();
   CAMLreturn0;
 }
-void cpdf_OCGOrderAll(int pdf) {
+void cpdf_OCGOrderAll(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("OCGOrderAll");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("OCGOrderAll");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_OCGRemove(int pdf) {
+void cpdf_OCGRemove(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("OCGRemove");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("OCGRemove");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_OCGReplace(int pdf, char* s) {
+void cpdf_OCGReplace(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("OCGReplace");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("OCGReplace");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
 
 /* CHAPTER 17. Creating New PDFs */
 
-int cpdf_blankDocument(double width, double height, int pages) {
+int cpdf_blankDocument(double a0, double a1, int a2) {
   CAMLparam0();
-  CAMLlocal5(fn, width_v, height_v, pages_v, out);
-  fn = *caml_named_value("blankDocument");
-  width_v = caml_copy_double(width);
-  height_v = caml_copy_double(height);
-  pages_v = Val_int(pages);
-  out = caml_callback3(fn, width_v, height_v, pages_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("blankDocument");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_blankDocumentPaper(int a, int b) {
+int cpdf_blankDocumentPaper(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
-  fn = *caml_named_value("blankDocumentPaper");
-  out_v = caml_callback2(fn, av, bv);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("blankDocumentPaper");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
 int cpdf_textToPDF(double w, double h, char* font, double fontsize, double r,
                    double g, double b, double margin, char* filename) {
@@ -3768,23 +4162,25 @@ int cpdf_textToPDFPaper(int papersize, char* font, double fontsize, double r,
   updateLastError();
   CAMLreturnT(int, Int_val(pdf_v));
 }
-int cpdf_fromPNG(char* str) {
+int cpdf_fromPNG(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("fromPNG");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("fromPNG");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out));
+  CAMLreturnT(int, Int_val(result_v));
 }
-int cpdf_fromJPEG(char* str) {
+int cpdf_fromJPEG(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("fromJPEG");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("fromJPEG");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out));
+  CAMLreturnT(int, Int_val(result_v));
 }
 
 int cpdf_textToPDFMemory(double w, double h, char* font, double fontsize,
@@ -3865,466 +4261,492 @@ int cpdf_blankDocumentPDFUA(int subformat, char* title, int papersize,
   CAMLreturnT(int, Int_val(pdf_v));
 }
 
-void cpdf_portfolioAddFile(char* one, char* two, char* three) {
+static value string_array(char** strings, int n) {
   CAMLparam0();
-  CAMLlocal5(fn_v, one_v, two_v, three_v, unit_v);
-  fn_v = *caml_named_value("portfolioAddFile");
-  one_v = caml_copy_string(one);
-  two_v = caml_copy_string(two);
-  three_v = caml_copy_string(three);
-  unit_v = caml_callback3(fn_v, one_v, two_v, three_v);
-  updateLastError();
-  CAMLreturn0;
+  CAMLlocal2(arr, s);
+  arr = caml_alloc(n, 0);
+  for (int i = 0; i < n; i++) {
+    s = caml_copy_string(strings == NULL ? "" : strings[i]);
+    Store_field(arr, i, s);
+  }
+  CAMLreturn(arr);
 }
-void cpdf_portfolio(int pdf) {
+
+void cpdf_portfolio(int pdf, char** filenames, char** relationships,
+                    char** descriptions, int n) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 4);
+  args[0] = Val_int(pdf);
+  args[1] = string_array(filenames, n);
+  args[2] = string_array(relationships, n);
+  args[3] = string_array(descriptions, n);
   fn = *caml_named_value("portfolio");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  unit = caml_callbackN(fn, 4, args);
   updateLastError();
   CAMLreturn0;
 }
 
 /* CHAPTER 18. Drawing on PDFs */
 
-void cpdf_drawBegin() {
+void cpdf_drawBegin(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawBegin");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawEnd(int o, int n) {
+void cpdf_drawEnd(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("drawEnd");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("drawEnd");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawEndExtended(int from_pdf, int to_pdf, int range, int pagenumber,
-                          char* fontname) {
+void cpdf_drawEndExtended(int a0, char* a1, int a2, int a3, char* a4) {
   CAMLparam0();
-  CAMLlocal2(fn_v, out_v);
-  fn_v = *caml_named_value("drawEndExtended");
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 5);
-  args[0] = Val_int(from_pdf);
-  args[1] = Val_int(to_pdf);
-  args[2] = Val_int(range);
-  args[3] = Val_int(pagenumber);
-  args[4] = caml_copy_string(fontname);
-  out_v = caml_callbackN(fn_v, 5, args);
+  fn_v = *caml_named_value("drawEndExtended");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = Val_int(a2);
+  args[3] = Val_int(a3);
+  args[4] = caml_copy_string(a4);
+  result_v = caml_callbackN(fn_v, 5, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawRect(double o, double n, double m, double p) {
+void cpdf_drawRect(double a0, double a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit_out);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  fn = *caml_named_value("drawRect");
-  args[0] = caml_copy_double(o);
-  args[1] = caml_copy_double(n);
-  args[2] = caml_copy_double(m);
-  args[3] = caml_copy_double(p);
-  unit_out = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("drawRect");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawTo(double o, double n) {
+void cpdf_drawTo(double a0, double a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("drawTo");
-  o_v = caml_copy_double(o);
-  n_v = caml_copy_double(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("drawTo");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawLine(double o, double n) {
+void cpdf_drawLine(double a0, double a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("drawLine");
-  o_v = caml_copy_double(o);
-  n_v = caml_copy_double(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("drawLine");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawBez(double o, double n, double m, double p, double q, double r) {
+void cpdf_drawBez(double a0, double a1, double a2, double a3, double a4,
+                  double a5) {
   CAMLparam0();
-  CAMLlocal2(fn, unit_out);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 6);
-  fn = *caml_named_value("drawBez");
-  args[0] = caml_copy_double(o);
-  args[1] = caml_copy_double(n);
-  args[2] = caml_copy_double(m);
-  args[3] = caml_copy_double(p);
-  args[4] = caml_copy_double(q);
-  args[5] = caml_copy_double(r);
-  unit_out = caml_callbackN(fn, 6, args);
+  fn_v = *caml_named_value("drawBez");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  args[4] = caml_copy_double(a4);
+  args[5] = caml_copy_double(a5);
+  result_v = caml_callbackN(fn_v, 6, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawBez23(double o, double n, double m, double p) {
+void cpdf_drawBez23(double a0, double a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit_out);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  fn = *caml_named_value("drawBez23");
-  args[0] = caml_copy_double(o);
-  args[1] = caml_copy_double(n);
-  args[2] = caml_copy_double(m);
-  args[3] = caml_copy_double(p);
-  unit_out = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("drawBez23");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawBez13(double o, double n, double m, double p) {
+void cpdf_drawBez13(double a0, double a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit_out);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  fn = *caml_named_value("drawBez13");
-  args[0] = caml_copy_double(o);
-  args[1] = caml_copy_double(n);
-  args[2] = caml_copy_double(m);
-  args[3] = caml_copy_double(p);
-  unit_out = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("drawBez13");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawCircle(double o, double n, double m) {
+void cpdf_drawCircle(double a0, double a1, double a2) {
   CAMLparam0();
-  CAMLlocal5(fn, o_v, n_v, m_v, unit_out);
-  fn = *caml_named_value("drawCircle");
-  o_v = caml_copy_double(o);
-  n_v = caml_copy_double(n);
-  m_v = caml_copy_double(m);
-  unit_out = caml_callback3(fn, o_v, n_v, m_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("drawCircle");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawStrokeColGrey(double o) {
+void cpdf_drawStrokeColGrey(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawStrokeColGrey");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawStrokeColGrey");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawStrokeColRGB(double o, double n, double m) {
+void cpdf_drawStrokeColRGB(double a0, double a1, double a2) {
   CAMLparam0();
-  CAMLlocal5(fn, o_v, n_v, m_v, unit_out);
-  fn = *caml_named_value("drawStrokeColRGB");
-  o_v = caml_copy_double(o);
-  n_v = caml_copy_double(n);
-  m_v = caml_copy_double(m);
-  unit_out = caml_callback3(fn, o_v, n_v, m_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("drawStrokeColRGB");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawStrokeColCYMK(double o, double n, double m, double p) {
+void cpdf_drawStrokeColCYMK(double a0, double a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit_out);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  fn = *caml_named_value("drawStrokeColCYMK");
-  args[0] = caml_copy_double(o);
-  args[1] = caml_copy_double(n);
-  args[2] = caml_copy_double(m);
-  args[3] = caml_copy_double(p);
-  unit_out = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("drawStrokeColCYMK");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawFillColGrey(double o) {
+void cpdf_drawFillColGrey(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawFillColGrey");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawFillColGrey");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawFillColRGB(double o, double n, double m) {
+void cpdf_drawFillColRGB(double a0, double a1, double a2) {
   CAMLparam0();
-  CAMLlocal5(fn, o_v, n_v, m_v, unit_out);
-  fn = *caml_named_value("drawFillColRGB");
-  o_v = caml_copy_double(o);
-  n_v = caml_copy_double(n);
-  m_v = caml_copy_double(m);
-  unit_out = caml_callback3(fn, o_v, n_v, m_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("drawFillColRGB");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawFillColCYMK(double o, double n, double m, double p) {
+void cpdf_drawFillColCYMK(double a0, double a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit_out);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  fn = *caml_named_value("drawFillColCYMK");
-  args[0] = caml_copy_double(o);
-  args[1] = caml_copy_double(n);
-  args[2] = caml_copy_double(m);
-  args[3] = caml_copy_double(p);
-  unit_out = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("drawFillColCYMK");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawStroke() {
+void cpdf_drawStroke(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawStroke");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawFill() {
+void cpdf_drawFill(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawFill");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawFillEo() {
+void cpdf_drawFillEo(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawFillEo");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawStrokeFill() {
+void cpdf_drawStrokeFill(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawStrokeFill");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawStrokeFillEo() {
+void cpdf_drawStrokeFillEo(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawStrokeFillEo");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawClose() {
+void cpdf_drawClose(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawClose");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawClip() {
+void cpdf_drawClip(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawClip");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawClipEo() {
+void cpdf_drawClipEo(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawClipEo");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawThick(double o) {
+void cpdf_drawThick(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawThick");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawThick");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawCap(int pdf) {
+void cpdf_drawCap(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("drawCap");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawCap");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawJoin(int pdf) {
+void cpdf_drawJoin(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("drawJoin");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawJoin");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawMiter(double o) {
+void cpdf_drawMiter(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawMiter");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawMiter");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawDash(char* str) {
+void cpdf_drawDash(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("drawDash");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawDash");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawPush() {
+void cpdf_drawPush(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawPush");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawPop() {
+void cpdf_drawPop(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawPop");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawMatrix(double o, double n, double m, double p, double q,
-                     double r) {
+void cpdf_drawMatrix(double a0, double a1, double a2, double a3, double a4,
+                     double a5) {
   CAMLparam0();
-  CAMLlocal2(fn, unit_out);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 6);
-  fn = *caml_named_value("drawMatrix");
-  args[0] = caml_copy_double(o);
-  args[1] = caml_copy_double(n);
-  args[2] = caml_copy_double(m);
-  args[3] = caml_copy_double(p);
-  args[4] = caml_copy_double(q);
-  args[5] = caml_copy_double(r);
-  unit_out = caml_callbackN(fn, 6, args);
+  fn_v = *caml_named_value("drawMatrix");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  args[4] = caml_copy_double(a4);
+  args[5] = caml_copy_double(a5);
+  result_v = caml_callbackN(fn_v, 6, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawMTrans(double o, double n) {
+void cpdf_drawMTrans(double a0, double a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("drawMTrans");
-  o_v = caml_copy_double(o);
-  n_v = caml_copy_double(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("drawMTrans");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawMRot(double o, double n, double m) {
+void cpdf_drawMRot(double a0, double a1, double a2) {
   CAMLparam0();
-  CAMLlocal5(fn, o_v, n_v, m_v, unit_out);
-  fn = *caml_named_value("drawMRot");
-  o_v = caml_copy_double(o);
-  n_v = caml_copy_double(n);
-  m_v = caml_copy_double(m);
-  unit_out = caml_callback3(fn, o_v, n_v, m_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("drawMRot");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawMScale(double o, double n, double m, double p) {
+void cpdf_drawMScale(double a0, double a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit_out);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  fn = *caml_named_value("drawMScale");
-  args[0] = caml_copy_double(o);
-  args[1] = caml_copy_double(n);
-  args[2] = caml_copy_double(m);
-  args[3] = caml_copy_double(p);
-  unit_out = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("drawMScale");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawMShearX(double o, double n, double m) {
+void cpdf_drawMShearX(double a0, double a1, double a2) {
   CAMLparam0();
-  CAMLlocal5(fn, o_v, n_v, m_v, unit_out);
-  fn = *caml_named_value("drawMShearX");
-  o_v = caml_copy_double(o);
-  n_v = caml_copy_double(n);
-  m_v = caml_copy_double(m);
-  unit_out = caml_callback3(fn, o_v, n_v, m_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("drawMShearX");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawMShearY(double o, double n, double m) {
+void cpdf_drawMShearY(double a0, double a1, double a2) {
   CAMLparam0();
-  CAMLlocal5(fn, o_v, n_v, m_v, unit_out);
-  fn = *caml_named_value("drawMShearY");
-  o_v = caml_copy_double(o);
-  n_v = caml_copy_double(n);
-  m_v = caml_copy_double(m);
-  unit_out = caml_callback3(fn, o_v, n_v, m_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("drawMShearY");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawXObjBBox(double o, double n, double m, double p) {
+void cpdf_drawXObjBBox(double a0, double a1, double a2, double a3) {
   CAMLparam0();
-  CAMLlocal2(fn, unit_out);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
-  fn = *caml_named_value("drawXObjBBox");
-  args[0] = caml_copy_double(o);
-  args[1] = caml_copy_double(n);
-  args[2] = caml_copy_double(m);
-  args[3] = caml_copy_double(p);
-  unit_out = caml_callbackN(fn, 4, args);
+  fn_v = *caml_named_value("drawXObjBBox");
+  args[0] = caml_copy_double(a0);
+  args[1] = caml_copy_double(a1);
+  args[2] = caml_copy_double(a2);
+  args[3] = caml_copy_double(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawXObj(char* str) {
+void cpdf_drawXObj(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("drawXObj");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawXObj");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawEndXObj() {
+void cpdf_drawEndXObj(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawEndXObj");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawUse(char* str) {
+void cpdf_drawUse(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("drawUse");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawUse");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawJPEG(char* str, char* str2) {
+void cpdf_drawJPEG(char* a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, instr, instr2, out);
-  fn = *caml_named_value("drawJPEG");
-  instr = caml_copy_string(str);
-  instr2 = caml_copy_string(str2);
-  out = caml_callback2(fn, instr, instr2);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("drawJPEG");
+  args[0] = caml_copy_string(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawPNG(char* str, char* str2) {
+void cpdf_drawPNG(char* a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, instr, instr2, out);
-  fn = *caml_named_value("drawPNG");
-  instr = caml_copy_string(str);
-  instr2 = caml_copy_string(str2);
-  out = caml_callback2(fn, instr, instr2);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("drawPNG");
+  args[0] = caml_copy_string(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -4353,311 +4775,339 @@ int cpdf_drawPNGMemory(char* name, void* data, int len) {
   CAMLreturnT(int, Int_val(pdf_v));
 }
 
-void cpdf_drawImage(char* str) {
+void cpdf_drawImage(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("drawImage");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawImage");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawFillOpacity(double o) {
+void cpdf_drawFillOpacity(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawFillOpacity");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawFillOpacity");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawStrokeOpacity(double o) {
+void cpdf_drawStrokeOpacity(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawStrokeOpacity");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawStrokeOpacity");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawBT() {
+void cpdf_drawBT(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawBT");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawET() {
+void cpdf_drawET(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawET");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_loadFont(char* str, char* str2) {
+void cpdf_loadFont(char* a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, instr, instr2, out);
-  fn = *caml_named_value("loadFont");
-  instr = caml_copy_string(str);
-  instr2 = caml_copy_string(str2);
-  out = caml_callback2(fn, instr, instr2);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("loadFont");
+  args[0] = caml_copy_string(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawFont(char* str) {
+void cpdf_drawFont(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("drawFont");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawFont");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawFontSize(double o) {
+void cpdf_drawFontSize(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawFontSize");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawFontSize");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawText(char* str) {
+void cpdf_drawText(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("drawText");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawText");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawSText(char* str) {
+void cpdf_drawSText(char* a0) {
   CAMLparam0();
-  CAMLlocal3(fn, instr, out);
-  fn = *caml_named_value("drawSText");
-  instr = caml_copy_string(str);
-  out = caml_callback(fn, instr);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawSText");
+  args[0] = caml_copy_string(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawLeading(double o) {
+void cpdf_drawLeading(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawLeading");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawLeading");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawCharSpace(double o) {
+void cpdf_drawCharSpace(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawCharSpace");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawCharSpace");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawWordSpace(double o) {
+void cpdf_drawWordSpace(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawWordSpace");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawWordSpace");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawTextScale(double o) {
+void cpdf_drawTextScale(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawTextScale");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawTextScale");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawRenderMode(int pdf) {
+void cpdf_drawRenderMode(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("drawRenderMode");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawRenderMode");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawRise(double o) {
+void cpdf_drawRise(double a0) {
   CAMLparam0();
-  CAMLlocal3(fn, o_v, unit_out);
-  fn = *caml_named_value("drawRise");
-  o_v = caml_copy_double(o);
-  unit_out = caml_callback(fn, o_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("drawRise");
+  args[0] = caml_copy_double(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawNL() {
+void cpdf_drawNL(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawNL");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_drawNewPage() {
+void cpdf_drawNewPage(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("drawNewPage");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
 
 /* CHAPTER 19. Miscellaneous */
 
-void cpdf_draft(int pdf, int range, int angle) {
+void cpdf_draft(int a0, char* a1, int a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
-  fn = *caml_named_value("draft");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  angle_v = Val_int(angle);
-  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("draft");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeAllText(int o, int n) {
+void cpdf_removeAllText(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("removeAllText");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("removeAllText");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_blackText(int o, int n) {
+void cpdf_blackText(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("blackText");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("blackText");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_blackLines(int o, int n) {
+void cpdf_blackLines(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("blackLines");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("blackLines");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_blackFills(int o, int n) {
+void cpdf_blackFills(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("blackFills");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("blackFills");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_thinLines(int pdf, int range, double minwidth) {
+void cpdf_thinLines(int a0, char* a1, double a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, minwidth_v);
-  fn = *caml_named_value("thinLines");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  minwidth_v = caml_copy_double(minwidth);
-  unit = caml_callback3(fn, pdf_v, range_v, minwidth_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("thinLines");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_double(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_copyId(int o, int n) {
+void cpdf_copyId(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("copyId");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("copyId");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeId(int pdf) {
+void cpdf_removeId(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeId");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeId");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setVersion(int o, int n) {
+void cpdf_setVersion(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("setVersion");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("setVersion");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_setFullVersion(int pdf, int range, int angle) {
+void cpdf_setFullVersion(int a0, int a1, int a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
-  fn = *caml_named_value("setFullVersion");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  angle_v = Val_int(angle);
-  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("setFullVersion");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  args[2] = Val_int(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeDictEntry(int pdf, char* s) {
+void cpdf_removeDictEntry(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("removeDictEntry");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("removeDictEntry");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeDictEntrySearch(int pdf, char* f, char* t) {
+void cpdf_removeDictEntrySearch(int a0, char* a1, char* a2) {
   CAMLparam0();
-  CAMLlocal5(pdf_v, unit_v, fn, f_v, t_v);
-  pdf_v = Val_int(pdf);
-  fn = *caml_named_value("removeDictEntrySearch");
-  f_v = caml_copy_string(f);
-  t_v = caml_copy_string(t);
-  unit_v = caml_callback3(fn, pdf_v, f_v, t_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("removeDictEntrySearch");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
+  updateLastError();
   CAMLreturn0;
 }
-void cpdf_replaceDictEntry(int pdf, char* f, char* t) {
+void cpdf_replaceDictEntry(int a0, char* a1, char* a2) {
   CAMLparam0();
-  CAMLlocal5(pdf_v, unit_v, fn, f_v, t_v);
-  pdf_v = Val_int(pdf);
-  fn = *caml_named_value("replaceDictEntry");
-  f_v = caml_copy_string(f);
-  t_v = caml_copy_string(t);
-  unit_v = caml_callback3(fn, pdf_v, f_v, t_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("replaceDictEntry");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
+  updateLastError();
   CAMLreturn0;
 }
-void cpdf_replaceDictEntrySearch(int pdf, char* key, char* newvalue,
-                                 char* searchterm) {
+void cpdf_replaceDictEntrySearch(int a0, char* a1, char* a2, char* a3) {
   CAMLparam0();
-  CAMLlocal2(fn_v, out_v);
+  CAMLlocal2(fn_v, result_v);
   CAMLlocalN(args, 4);
   fn_v = *caml_named_value("replaceDictEntrySearch");
-  args[0] = Val_int(pdf);
-  args[1] = caml_copy_string(key);
-  args[2] = caml_copy_string(newvalue);
-  args[3] = caml_copy_string(searchterm);
-  out_v = caml_callbackN(fn_v, 4, args);
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  args[3] = caml_copy_string(a3);
+  result_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -4685,131 +5135,145 @@ void* cpdf_getDictEntries(int pdf, char* key, int* retlen) {
   CAMLreturnT(void*, memory);
 }
 
-void cpdf_removeClipping(int o, int n) {
+void cpdf_removeClipping(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("removeClipping");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("removeClipping");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeJavaScript(int pdf) {
+void cpdf_removeJavaScript(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeJavaScript");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeJavaScript");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_containsJavaScript(int pdf) {
+int cpdf_containsJavaScript(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
-  fn = *caml_named_value("containsJavaScript");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("containsJavaScript");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
-void cpdf_removeArticleThreads(int pdf) {
+void cpdf_removeArticleThreads(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeArticleThreads");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
-  updateLastError();
-  CAMLreturn0;
-}
-void cpdf_removePagePiece(int pdf) {
-  CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removePagePiece");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeArticleThreads");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeSearchIndex(int pdf) {
+void cpdf_removePagePiece(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeSearchIndex");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removePagePiece");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeOutputIntents(int pdf) {
+void cpdf_removeSearchIndex(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeOutputIntents");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeSearchIndex");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeWebCapture(int pdf) {
+void cpdf_removeOutputIntents(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeWebCapture");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeOutputIntents");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeProcsets(int pdf) {
+void cpdf_removeWebCapture(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeProcsets");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeWebCapture");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeAcroForm(int pdf) {
+void cpdf_removeProcsets(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeAcroForm");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeProcsets");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeThumbnails(int pdf) {
+void cpdf_removeAcroForm(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeThumbnails");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeAcroForm");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removePageComments(int pdf) {
+void cpdf_removeThumbnails(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removePageComments");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeThumbnails");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_sanitize(int pdf) {
+void cpdf_removePageComments(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("sanitize");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removePageComments");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeMarkedContent(int o, int n) {
+void cpdf_sanitize(int a0) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("removeMarkedContent");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("sanitize");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removeMarkedContent(int a0, char* a1) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("removeMarkedContent");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -4835,34 +5299,39 @@ void* cpdf_getObjJSON(int pdf, char* str, int* retlen) {
   *retlen = size;
   CAMLreturnT(void*, memory);
 }
-void cpdf_replaceObj(int pdf, char* f, char* t) {
+void cpdf_replaceObj(int a0, char* a1, char* a2) {
   CAMLparam0();
-  CAMLlocal5(pdf_v, unit_v, fn, f_v, t_v);
-  pdf_v = Val_int(pdf);
-  fn = *caml_named_value("replaceObj");
-  f_v = caml_copy_string(f);
-  t_v = caml_copy_string(t);
-  unit_v = caml_callback3(fn, pdf_v, f_v, t_v);
-  CAMLreturn0;
-}
-void cpdf_removeObj(int pdf, char* s) {
-  CAMLparam0();
-  CAMLlocal4(unit, fn, pdf_v, s_v);
-  fn = *caml_named_value("removeObj");
-  pdf_v = Val_int(pdf);
-  s_v = caml_copy_string(s);
-  unit = caml_callback2(fn, pdf_v, s_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("replaceObj");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_replaceStream(int pdf, char* f, char* t) {
+void cpdf_removeObj(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal5(pdf_v, unit_v, fn, f_v, t_v);
-  pdf_v = Val_int(pdf);
-  fn = *caml_named_value("replaceStream");
-  f_v = caml_copy_string(f);
-  t_v = caml_copy_string(t);
-  unit_v = caml_callback3(fn, pdf_v, f_v, t_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("removeObj");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_replaceStream(int a0, char* a1, char* a2) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("replaceStream");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
+  updateLastError();
   CAMLreturn0;
 }
 
@@ -4914,22 +5383,24 @@ void* cpdf_verifyJSON(int pdf, char* str, int* retlen) {
   *retlen = size;
   CAMLreturnT(void*, memory);
 }
-void cpdf_markAs(int o, int n) {
+void cpdf_markAs(int a0, int a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("markAs");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("markAs");
+  args[0] = Val_int(a0);
+  args[1] = Val_int(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeMark(int pdf) {
+void cpdf_removeMark(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeMark");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeMark");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -4965,32 +5436,34 @@ void cpdf_replaceStructTree(int pdf, void* data, int len) {
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_removeStructTree(int pdf) {
+void cpdf_removeStructTree(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("removeStructTree");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("removeStructTree");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_markAsArtifact(int pdf) {
+void cpdf_markAsArtifact(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("markAsArtifact");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("markAsArtifact");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
 
 /* CHAPTER 21. Redaction */
 
-void cpdf_redactReset() {
+void cpdf_redactReset(void) {
   CAMLparam0();
-  CAMLlocal2(fn_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
   fn_v = *caml_named_value("redactReset");
-  unit_v = caml_callback(fn_v, Val_unit);
+  result_v = caml_callback(fn_v, Val_unit);
   updateLastError();
   CAMLreturn0;
 }
@@ -5011,14 +5484,15 @@ void cpdf_redactSetSpecs(char* text, char* images, char* inline_images,
   CAMLreturn0;
 }
 
-void cpdf_redactSetLinkSpecs(char* one, char* two, char* three) {
+void cpdf_redactSetLinkSpecs(char* a0, char* a1, char* a2) {
   CAMLparam0();
-  CAMLlocal5(fn_v, one_v, two_v, three_v, unit_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
   fn_v = *caml_named_value("redactSetLinkSpecs");
-  one_v = caml_copy_string(one);
-  two_v = caml_copy_string(two);
-  three_v = caml_copy_string(three);
-  unit_v = caml_callback3(fn_v, one_v, two_v, three_v);
+  args[0] = caml_copy_string(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -5043,82 +5517,90 @@ void cpdf_redactSetAppearance(int show, double r, double g, double b,
   CAMLreturn0;
 }
 
-void cpdf_redactSetInvert(int pdf) {
+void cpdf_redactSetInvert(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("redactSetInvert");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("redactSetInvert");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_redactSetApplyAppearance(int pdf) {
+void cpdf_redactSetApplyAppearance(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("redactSetApplyAppearance");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("redactSetApplyAppearance");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_redactSetSanitize(int pdf) {
+void cpdf_redactSetSanitize(int a0) {
   CAMLparam0();
-  CAMLlocal3(fn, int_in, unit_out);
-  fn = *caml_named_value("redactSetSanitize");
-  int_in = Val_int(pdf);
-  unit_out = caml_callback(fn, int_in);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("redactSetSanitize");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_redactPages(int o, int n) {
+void cpdf_redactPages(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("redactPages");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("redactPages");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_redactShape(int pdf, int range, char* box) {
+void cpdf_redactShape(int a0, char* a1, char* a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, box_v);
-  fn = *caml_named_value("redactShape");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  box_v = caml_copy_string(box);
-  unit = caml_callback3(fn, pdf_v, range_v, box_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("redactShape");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_redactApply(int o, int n) {
+void cpdf_redactApply(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("redactApply");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("redactApply");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_redactApplyType(int pdf, int range, char* box) {
+void cpdf_redactApplyType(int a0, char* a1, char* a2) {
   CAMLparam0();
-  CAMLlocal5(unit, fn, pdf_v, range_v, box_v);
-  fn = *caml_named_value("redactApplyType");
-  pdf_v = Val_int(pdf);
-  range_v = Val_int(range);
-  box_v = caml_copy_string(box);
-  unit = caml_callback3(fn, pdf_v, range_v, box_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 3);
+  fn_v = *caml_named_value("redactApplyType");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  args[2] = caml_copy_string(a2);
+  result_v = caml_callbackN(fn_v, 3, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_showBoundingBoxes(int o, int n) {
+void cpdf_showBoundingBoxes(int a0, char* a1) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("showBoundingBoxes");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 2);
+  fn_v = *caml_named_value("showBoundingBoxes");
+  args[0] = Val_int(a0);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
