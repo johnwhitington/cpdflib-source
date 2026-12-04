@@ -30,6 +30,12 @@ void cpdf_embedStd14(int);
 /* Set the directory to load Standard 14 fonts for embedding. */
 void cpdf_embedStd14Dir(char*);
 
+/* Calling this function with a true argument makes operations which can do so
+ * (stamping, combining pages, imposition, adding text, tables of contents,
+ * text-to-PDF, image-to-PDF) preserve or create PDF/UA structure trees, as
+ * cpdf's -process-struct-trees. Default: false. */
+void cpdf_setProcessStructTrees(int);
+
 /*
  * Errors. cpdf_lastError and cpdf_lastErrorString hold information about the
  * last error to have occurred. They should be consulted after each call. If
@@ -276,6 +282,15 @@ void cpdf_toFileExt(int, const char[], int, int, int, int, int);
  */
 void* cpdf_toMemory(int, int, int, int*);
 
+/* cpdf_toMemoryExt(pdf, linearize, make_id, preserve_objstm, generate_objstm,
+ * compress_objstm, length) is as cpdf_toMemory, with the object stream
+ * options of cpdf_toFileExt. */
+void* cpdf_toMemoryExt(int, int, int, int, int, int, int*);
+
+/* cpdf_pagesFastMemory(password, data, length) is as cpdf_pagesFast, but
+ * reads from memory. */
+int cpdf_pagesFastMemory(const char[], void*, int);
+
 /*
  * cpdf_isEncrypted(pdf) returns true if a documented is encrypted, false
  * otherwise.
@@ -340,6 +355,20 @@ void cpdf_toFileEncrypted(int, int, int*, int, const char[], const char[], int,
  * preserve_objstm, generate_objstm, compress_objstm, filename) WARNING: the
  * pdf argument will be invalid after this call, and should be discarded.
  */
+/* cpdf_toMemoryEncrypted(pdf, encryption_method, permissions,
+ * permission_length, owner_password, user password, linearize, makeid,
+ * length) writes to memory as encrypted, filling in the length. */
+void* cpdf_toMemoryEncrypted(int, int, int*, int, const char[], const char[],
+                             int, int, int*);
+
+/* cpdf_toMemoryEncryptedExt(pdf, encryption_method, permissions,
+ * permission_length, owner_password, user_password, linearize, makeid,
+ * preserve_objstm, generate_objstm, compress_objstm, length) is as
+ * cpdf_toMemoryEncrypted with the object stream options of
+ * cpdf_toFileEncryptedExt. */
+void* cpdf_toMemoryEncryptedExt(int, int, int*, int, const char[], const char[],
+                                int, int, int, int, int, int*);
+
 void cpdf_toFileEncryptedExt(int, int, int*, int, const char[], const char[],
                              int, int, int, int, int, const char[]);
 
@@ -354,6 +383,20 @@ int cpdf_hasPermission(int, enum cpdf_permission);
  * a document.
  */
 enum cpdf_encryptionMethod cpdf_encryptionKind(int);
+
+/* cpdf_numberRevisions(filename) returns the number of revisions in a PDF
+ * file. A PDF with no incremental updates has one revision. */
+int cpdf_numberRevisions(const char[]);
+
+/* cpdf_fromFileRevision(filename, userpw, revision) loads a given revision of
+ * a PDF file, counting from 1 (the earliest). */
+int cpdf_fromFileRevision(const char[], const char[], int);
+
+/* cpdf_setToolPath(tool, path) sets the path to an external tool used by some
+ * functions. Tools are "gs" (Ghostscript, default "gs"), "magick"
+ * (ImageMagick, default "magick"), "jbig2enc", "jbig2dec" and "pnmtopng" (all
+ * default unset). */
+void cpdf_setToolPath(const char[], const char[]);
 
 /* cpdf_loadFont(name, filename) loads a TrueType font from the given file
  * name, and names it. It may then be used when adding text or drawing, using
@@ -570,6 +613,18 @@ void cpdf_showBoxes(int, int);
 /* cpdf_hardBox makes a given box a 'hard box' i.e clips it explicitly. */
 void cpdf_hardBox(int, int, const char[]);
 
+/* cpdf_centerToFit(pdf, range, width, height) centers the pages in the range
+ * on new pages of the given size, without scaling. */
+void cpdf_centerToFit(int, int, double, double);
+
+/* cpdf_centerToFitPaper(pdf, range, papersize) centers the pages in the range
+ * on new pages of the given paper size, without scaling. */
+void cpdf_centerToFitPaper(int, int, enum cpdf_papersize);
+
+/* cpdf_stretch(pdf, range, width, height) scales pages in the range to the
+ * given size, without preserving aspect ratio. */
+void cpdf_stretch(int, int, double, double);
+
 /* CHAPTER 4. Encryption */
 
 /* Encryption covered under Chapter 1 in cpdflib. */
@@ -588,7 +643,7 @@ void cpdf_compress(int);
  */
 void cpdf_decompress(int);
 
-/* cpdf_squeezeToMemory(pdf) squeezes a pdf in memory. */
+/* cpdf_squeezeInMemory(pdf) squeezes a pdf in memory. */
 void cpdf_squeezeInMemory(int);
 
 /* CHAPTER 6. Bookmarks */
@@ -661,22 +716,33 @@ void cpdf_setBookmarkText(int, const char[]);
  */
 void cpdf_endSetBookmarkInfo(int);
 
-/* cpdf_getBookmarksJSON(pdf, length) returns the bookmark data and sets the
- * length. */
-void* cpdf_getBookmarksJSON(int, int*);
+/* cpdf_getBookmarksJSON(pdf, preserve_actions, length) returns the bookmark
+ * data and sets the length. If preserve_actions is true, the original
+ * destinations and actions are preserved, rather than simplified, so that
+ * they round-trip through cpdf_setBookmarksJSON. */
+void* cpdf_getBookmarksJSON(int, int, int*);
 
 /* cpdf_setBookmarksJSON(pdf, data, datalength) sets the bookmarks from JSON
  * bookmark data. */
 void cpdf_setBookmarksJSON(int, void*, int);
 
-/* cpdf_tableOfContents(pdf, font, fontsize, title, bookmark) typesets a table
- * of contents from existing bookmarks and prepends it to the document. If
- * bookmark is set, the table of contents gets its own bookmark. */
-void cpdf_tableOfContents(int, const char[], double, const char[], int);
+/* cpdf_tableOfContents(pdf, font, fontsize, title, bookmark, dotleader)
+ * typesets a table of contents from existing bookmarks and prepends it to the
+ * document. If bookmark is set, the table of contents gets its own bookmark.
+ * If dotleader is set, entries are joined to their page numbers by dots. */
+void cpdf_tableOfContents(int, const char[], double, const char[], int, int);
 
 /* CHAPTER 7. Presentations */
 
-/* Not included in the library version. */
+/* cpdf_presentation(pdf, range, transition, duration, horizontal, inward,
+ * direction, effect_duration) adds presentation transitions to pages in the
+ * range. transition is one of "Split", "Blinds", "Box", "Wipe", "Dissolve",
+ * "Glitter" or "" for none. duration is the time in seconds each page is
+ * displayed, or negative for no automatic advance. horizontal and inward
+ * apply to "Split", "Blinds" and "Box". direction is in degrees (0, 90, 180,
+ * 270 or 315) for "Wipe" and "Glitter". effect_duration is the length of the
+ * transition itself in seconds. */
+void cpdf_presentation(int, int, const char[], double, int, int, int, double);
 
 /* CHAPTER 8. Logos, Watermarks and Stamps */
 
@@ -696,19 +762,23 @@ void cpdf_stampUnder(int, int, int);
 
 /*
  * cpdf_stampExtended(pdf, pdf2, range, isover, scale_stamp_to_fit, pos,
- * relative_to_cropbox) is a stamping function with extra features. - isover
- * true, pdf goes over pdf2, isover false, pdf goes under pdf2 -
- * scale_stamp_to_fit scales the stamp to fit the page - pos gives the
- * position to put the stamp - relative_to_cropbox: if true, pos is relative
- * to cropbox not mediabox.
+ * relative_to_box) is a stamping function with extra features:
+ * - isover true, pdf goes over pdf2, isover false, pdf goes under pdf2
+ * - scale_stamp_to_fit scales the stamp to fit the page
+ * - pos gives the position to put the stamp
+ * - relative_to_box: the box pos is relative to: "/MediaBox", "/CropBox",
+ *   "/BleedBox", "/TrimBox" or "/ArtBox".
  */
-void cpdf_stampExtended(int, int, int, int, int, struct cpdf_position, int);
+void cpdf_stampExtended(int, int, int, int, int, struct cpdf_position,
+                        const char[]);
 
 /*
- * cpdf_combinePages(under, over) combines the PDFs page-by-page, putting
- * each page of 'over' over each page of 'under'.
+ * cpdf_combinePages(under, over, scale_to_fit, underneath) combines the PDFs
+ * page-by-page, putting each page of 'over' over each page of 'under'. If
+ * scale_to_fit is true, the 'over' pages are scaled to fit. If underneath is
+ * true, 'over' is instead put underneath 'under'. Returns a new PDF.
  */
-int cpdf_combinePages(int, int);
+int cpdf_combinePages(int, int, int, int);
 
 /* Adding text. */
 
@@ -783,8 +853,8 @@ char* cpdf_courierBoldOblique = "Courier-BoldOblique";
 /* Justifications for multi line text */
 enum cpdf_justification {
   cpdf_leftJustify,   /* Left justify */
-  cpdf_CentreJustify, /* Centre justify */
-  cpdf_RightJustify   /* Right justify */
+  cpdf_centreJustify, /* Centre justify */
+  cpdf_rightJustify   /* Right justify */
 };
 
 /* Add text */
@@ -796,29 +866,39 @@ void cpdf_addText(int,                  /* If true, don't actually add text but
                   struct cpdf_position, /* Position to add text at */
                   double,               /* Linespacing, 1.0 = normal */
                   int,                  /* Starting Bates number */
+                  int,                  /* Pad Bates numbers with leading
+                                         * zeros to this width (0 = none) */
                   const char[],         /* Font */
                   double,               /* Font size in points */
                   double,               /* Red component of colour, 0.0 - 1.0 */
-                  double, /* Green component of colour, 0.0 - 1.0 */
-                  double, /* Blue component of colour, 0.0 - 1.0 */
-                  int,    /* If true, text is added underneath rather
-                           * than on top */
-                  int,    /* If true, position is relative to crop box
-                           * not media box */
-                  int,    /* If true, text is outline rather than
-                           * filled */
-                  double, /* Opacity, 1.0 = opaque, 0.0 = wholly
-                           * transparent */
+                  double,       /* Green component of colour, 0.0 - 1.0 */
+                  double,       /* Blue component of colour, 0.0 - 1.0 */
+                  int,          /* If true, text is added underneath rather
+                                 * than on top */
+                  const char[], /* Box position is relative to: "/MediaBox",
+                                 * "/CropBox", "/BleedBox", "/TrimBox" or
+                                 * "/ArtBox" */
+                  int,          /* If true, text is outline rather than
+                                 * filled */
+                  double,       /* Opacity, 1.0 = opaque, 0.0 = wholly
+                                 * transparent */
                   enum cpdf_justification, /* Justification */
                   int,          /* If true, position is relative to midline
                                  * of text, not baseline */
                   int,          /* If true, position is relative to topline
                                  * of text, not baseline */
+                  int,          /* Rotation of text: 0, 90, 180 or 270 */
+                  int,          /* If true, add a border to %URL links */
                   const char[], /* filename that this document was read from
                                  * (optional) */
-                  double,       /* line width */
-                  int           /* embed fonts */
+                  double        /* line width */
 );
+
+/* cpdf_addRectangle(pdf, range, w, h, pos, r, g, b, outline, linewidth,
+ * opacity, relative_to_box, underneath) adds a rectangle of size w * h at the
+ * given position to each page in the range. Boxes are as for cpdf_addText. */
+void cpdf_addRectangle(int, int, double, double, struct cpdf_position, double,
+                       double, double, int, double, double, const char[], int);
 
 /* Add text, with most parameters default. NB %filename cannot be used here. */
 void cpdf_addTextSimple(int,                  /* Document */
@@ -865,7 +945,7 @@ void cpdf_padBefore(int, int);
  */
 void cpdf_padAfter(int, int);
 
-/* cpdf_pageEvery(pdf, n) adds a blank page after every n pages. */
+/* cpdf_padEvery(pdf, n) adds a blank page after every n pages. */
 void cpdf_padEvery(int, int);
 
 /*
@@ -915,17 +995,39 @@ void cpdf_twoUpStack(int);
 
 /* CHAPTER 10. Annotations */
 
-/* Return the annotations from a PDF in JSON format, returning also its length.
- */
-void* cpdf_annotationsJSON(int, int*);
+/* Annotation subtypes, for the functions below which take them, are given in
+ * PDF syntax, e.g "/Link /Highlight". The first such argument selects only
+ * those subtypes, the second excludes those subtypes. In each case, "" means
+ * no filter. */
 
-/* cpdf_removeAnnotations(pdf, range) removes all annotations from pages in the
- * given range. */
-void cpdf_removeAnnotations(int, int);
+/* cpdf_annotationsJSON(pdf, range, subtypes, subtypes_no, length) returns the
+ * annotations on pages in the range in JSON format, filling in its length. */
+void* cpdf_annotationsJSON(int, int, const char[], const char[], int*);
+
+/* cpdf_removeAnnotations(pdf, range, subtypes, subtypes_no) removes
+ * annotations from pages in the given range. */
+void cpdf_removeAnnotations(int, int, const char[], const char[]);
 
 /* cpdf_setAnnotationsJSON(pdf, data, length) adds the annotations given in
  * JSON format to the PDF, on top of any existing annotations. */
 void cpdf_setAnnotationsJSON(int, void*, int);
+
+/* cpdf_flattenAnnotations(pdf, range, subtypes, subtypes_no) flattens the
+ * annotations on pages in the range, burning their appearances into the page
+ * content. */
+void cpdf_flattenAnnotations(int, int, const char[], const char[]);
+
+/* cpdf_copyAnnotations(from, to, range) copies the annotations on the given
+ * pages from one PDF to another. */
+void cpdf_copyAnnotations(int, int, int);
+
+/* cpdf_addRedactionAnnotation(pdf, range, minx, miny, maxx, maxy,
+ * overlay_text, font, fontsize) adds a redaction annotation covering the
+ * given rectangle to each page in the range. It can later be applied with
+ * cpdf_redactApply. overlay_text, if not "", is shown in the given font and
+ * size once applied. */
+void cpdf_addRedactionAnnotation(int, int, double, double, double, double,
+                                 const char[], const char[], double);
 
 /* CHAPTER 11. Document Information and Metadata */
 
@@ -1315,6 +1417,26 @@ void cpdf_endGetPageLabels();
  * JSON format, filling in the return length. */
 void* cpdf_compositionJSON(int, int, int*);
 
+/* cpdf_setLanguage(pdf, language) sets the document's language, for example
+ * "en-US". */
+void cpdf_setLanguage(int, const char[]);
+
+/* cpdf_getLanguage(pdf) returns the document's language, or "" if not set. */
+char* cpdf_getLanguage(int);
+
+/* cpdf_removeAllMetadata(pdf) removes all metadata streams from the document,
+ * not just the document-level one. */
+void cpdf_removeAllMetadata(int);
+
+/* cpdf_addPageLabelsJSON(pdf, data, length) adds page labels given in the
+ * JSON format used by "cpdf -print-page-labels-json". */
+void cpdf_addPageLabelsJSON(int, void*, int);
+
+/* cpdf_signatureInfoJSON(pdf, length) returns basic information about any
+ * digital signatures in the document as a JSON array, and fills in its
+ * length. */
+void* cpdf_signatureInfoJSON(int, int*);
+
 /* CHAPTER 12. File Attachments */
 
 /*
@@ -1367,15 +1489,31 @@ int cpdf_getAttachmentPage(int);
  */
 void* cpdf_getAttachmentData(int, int*);
 
+/* cpdf_getAttachmentDescription(serial number) returns the description of the
+ * attachment, or "" if none. */
+char* cpdf_getAttachmentDescription(int);
+
+/* cpdf_getAttachmentRelationship(serial number) returns the associated file
+ * relationship (e.g "Source") of the attachment, or "" if none. */
+char* cpdf_getAttachmentRelationship(int);
+
+/* cpdf_attachFileExtended(filename, pdf, pagenumber, relationship,
+ * description) attaches a file, with an optional associated file relationship
+ * and description ("" for none). If pagenumber is zero, it is attached to the
+ * document, otherwise to the given page. */
+void cpdf_attachFileExtended(const char[], int, int, const char[],
+                             const char[]);
+
 /* Clean up after getting attachments. */
 void cpdf_endGetAttachments(void);
 
 /* CHAPTER 13. Images. */
 
-/* Get list of images. Call cpdf_startGetImages, which returns the total number
- * of images. Then serial numbers 0..<total number> - 1 are used to retreive
- * data. Finally, call cpdf_endGetImages to clean up. */
-int cpdf_startGetImages(int);
+/* Get list of images. Call cpdf_startGetImages(pdf, inline), which returns the
+ * total number of images, including inline images if inline is true. Then
+ * serial numbers 0..<total number> - 1 are used to retreive data. Finally,
+ * call cpdf_endGetImages to clean up. */
+int cpdf_startGetImages(int, int);
 int cpdf_getImageObjNum(int);
 char* cpdf_getImagePages(int);
 char* cpdf_getImageName(int);
@@ -1389,14 +1527,14 @@ void cpdf_endGetImages(void);
 
 /*
  * Get image data, including resolution at all points of use. Call
- * cpdf_startGetImageResolution(pdf, min_required_resolution) will begin the
- * process of obtaining data on all image uses below min_required_resolution,
- * returning the total number. So, to return all image uses, specify a very
- * high min_required_resolution. Then, call the other functions giving a
- * serial number 0..<total number> - 1, to retrieve the data. Finally, call
- * cpdf_endGetImageResolution to clean up.
+ * cpdf_startGetImageResolution(pdf, min_required_resolution, inline) will begin
+ * the process of obtaining data on all image uses below
+ * min_required_resolution, returning the total number. So, to return all image
+ * uses, specify a very high min_required_resolution. Then, call the other
+ * functions giving a serial number 0..<total number> - 1, to retrieve the data.
+ * Finally, call cpdf_endGetImageResolution to clean up.
  */
-int cpdf_startGetImageResolution(int, double);
+int cpdf_startGetImageResolution(int, double, int);
 int cpdf_getImageResolutionPageNumber(int);
 char* cpdf_getImageResolutionImageName(int);
 int cpdf_getImageResolutionXPixels(int);
@@ -1406,11 +1544,51 @@ double cpdf_getImageResolutionYRes(int);
 int cpdf_getImageResolutionObjNum(int);
 void cpdf_endGetImageResolution(void);
 
-/* Get image resolution data in JSON format */
-void* cpdf_imageResolutionJSON(int, int*, float);
+/* cpdf_imageResolutionJSON(pdf, length, min_required_resolution, inline) gets
+ * image resolution data in JSON format, including inline images if inline is
+ * true. */
+void* cpdf_imageResolutionJSON(int, int*, double, int);
 
-/* Get image data in JSON format */
-void* cpdf_imagesJSON(int, int*);
+/* cpdf_imagesJSON(pdf, inline, length) gets image data in JSON format,
+ * including inline images if inline is true. */
+void* cpdf_imagesJSON(int, int, int*);
+
+/* cpdf_extractImages(pdf, range, output_spec, merge_masks, inline) extracts
+ * the images on pages in the range to files. output_spec is as for cpdf's
+ * -extract-images -o, e.g "out/image%%%" to number them. If merge_masks is
+ * true, soft masks are combined with their images. If inline is true, inline
+ * images are extracted too. */
+void cpdf_extractImages(int, int, const char[], int, int);
+
+/* cpdf_extractSingleImage(pdf, objnum, filename, merge_masks) extracts the
+ * image with the given object number (as returned by cpdf_imagesJSON) to the
+ * given file (without extension). */
+void cpdf_extractSingleImage(int, int, const char[], int);
+
+/* cpdf_processImages(pdf, range, jpeg_quality, jpeg_quality_lossless,
+ * jpeg2000_quality_lossless, onebppmethod, dpi_threshold, resample_factor,
+ * jpeg_to_jpeg_scale, jpeg_to_jpeg_dpi, force) recompresses or resamples
+ * images on pages in the range. Qualities are 0..100, with 101 meaning "do not
+ * convert" for the lossless options. onebppmethod is "JBIG2",
+ * "JBIG2Lossy", "CCITT", "CCITTG4" or "None". resample_factor is a percentage
+ * (101 means do not resample) applied to images above dpi_threshold dpi (0
+ * means all). jpeg_to_jpeg_scale (percentage, 100 = none) and
+ * jpeg_to_jpeg_dpi (0 = none) rescale JPEGs. force processes images even if
+ * the result is larger. Needs ImageMagick for most operations, and jbig2enc
+ * for JBIG2; see cpdf_setToolPath. */
+void cpdf_processImages(int, int, double, double, double, const char[], double,
+                        double, double, double, int);
+
+/* cpdf_rasterize(pdf, range, device, resolution) replaces pages in the range
+ * with images of themselves, using Ghostscript. device is a Ghostscript
+ * device, e.g "png16m", "png16malpha", "pnggray", "pngmono", "jpeg",
+ * "jpeggray". Resolution is in dpi. */
+void cpdf_rasterize(int, int, const char[], double);
+
+/* cpdf_outputImages(pdf, range, output_spec, device, resolution) renders pages
+ * in the range to image files using Ghostscript. output_spec is as for cpdf's
+ * -output-image -o, e.g "out/page%%%.png". */
+void cpdf_outputImages(int, int, const char[], const char[], double);
 
 /* CHAPTER 14. Fonts. */
 
@@ -1465,6 +1643,10 @@ int cpdf_fromJSON(const char[]);
 /* Load a PDF from a JSON file in memory, given the buffer and its length. */
 int cpdf_fromJSONMemory(void*, int);
 
+/* cpdf_pageContentJSON(pdf, range, length) returns the content of pages in
+ * the range, interpreted, as JSON, and fills in its length. */
+void* cpdf_pageContentJSON(int, int, int*);
+
 /* CHAPTER 16. Optional Content Groups */
 
 /* Begin retrieving optional content group names. The serial number 0..<n - 1>
@@ -1482,6 +1664,14 @@ void cpdf_OCGRename(int, const char[], const char[]);
 
 /* Ensure that every optional content group appears in the OCG order list. */
 void cpdf_OCGOrderAll(int);
+
+/* cpdf_OCGRemove(pdf) removes all optional content from a document. */
+void cpdf_OCGRemove(int);
+
+/* cpdf_OCGReplace(pdf, filename) replaces the optional content information of
+ * a document with that from a JSON file in the format output by "cpdf
+ * -ocg-list-json". */
+void cpdf_OCGReplace(int, const char[]);
 
 /* Coalesce optional content groups. For example, if we merge or stamp two
  * files both with an OCG called "Layer 1", we will have two different optional
@@ -1503,24 +1693,27 @@ int cpdf_blankDocument(double, double, int);
  */
 int cpdf_blankDocumentPaper(enum cpdf_papersize, int);
 
-/* cpdf_textToPDF(w, h, font, fontsize, filename) typesets a UTF8 text file
- * ragged right on a page of size w * h in points in the given font and font
- * size. */
-int cpdf_textToPDF(double, double, const char[], double, const char[]);
+/* cpdf_textToPDF(w, h, font, fontsize, r, g, b, margin, filename) typesets a
+ * UTF8 text file ragged right on a page of size w * h in points in the given
+ * font, font size and colour, with the given margin in points (negative for
+ * the default). */
+int cpdf_textToPDF(double, double, const char[], double, double, double, double,
+                   double, const char[]);
 
-/* cpdf_textToPDFMemory(w, h, font, fontsize, data, length) typesets a UTF8 text
- * file ragged right on a page of size w * h in points in the given font and
- * font size. */
-int cpdf_textToPDFMemory(double, double, const char[], double, void*, int);
+/* cpdf_textToPDFMemory(w, h, font, fontsize, r, g, b, margin, data, length) is
+ * as cpdf_textToPDF, but reading the text from memory. */
+int cpdf_textToPDFMemory(double, double, const char[], double, double, double,
+                         double, double, void*, int);
 
-/* cpdf_textToPDF(papersize, font, fontsize, filename) typesets a UTF8 text file
- * ragged right on a page of the given size in the given font and font size. */
-int cpdf_textToPDFPaper(int, const char[], double, const char[]);
+/* cpdf_textToPDFPaper(papersize, font, fontsize, r, g, b, margin, filename) is
+ * as cpdf_textToPDF, but using a paper size. */
+int cpdf_textToPDFPaper(int, const char[], double, double, double, double,
+                        double, const char[]);
 
-/* cpdf_textToPDFMemory(papersize font, fontsize, data, length) typesets a UTF8
- * text file ragged right on a page of the given size in the given font and
- * font size. */
-int cpdf_textToPDFPaperMemory(int, const char[], double, void*, int);
+/* cpdf_textToPDFPaperMemory(papersize, font, fontsize, r, g, b, margin, data,
+ * length) is as cpdf_textToPDFPaper, but reading the text from memory. */
+int cpdf_textToPDFPaperMemory(int, const char[], double, double, double, double,
+                              double, void*, int);
 
 /* cpdf_fromPNG(filename) builds a PDF from a non-interlaced non-transparent
  * PNG. */
@@ -1536,6 +1729,27 @@ int cpdf_fromJPEG(const char[]);
 /* cpdf_fromJPEGMemory(data, length) builds a PDF from a JPEG. */
 int cpdf_fromJPEGMemory(void*, int);
 
+/* PDF/UA subformats */
+enum cpdf_pdfuaSubformat {
+  cpdf_PDFUA1, /* PDF/UA-1 */
+  cpdf_PDFUA2  /* PDF/UA-2 */
+};
+
+/* cpdf_blankDocumentPDFUA(subformat, title, papersize, pages) creates a blank
+ * PDF/UA document of the given subformat with the given title, paper size and
+ * number of pages. */
+int cpdf_blankDocumentPDFUA(enum cpdf_pdfuaSubformat, const char[],
+                            enum cpdf_papersize, int);
+
+/* cpdf_portfolioAddFile(filename, relationship, description) adds a file to
+ * the list of files for the next cpdf_portfolio. relationship and description
+ * may be "". */
+void cpdf_portfolioAddFile(const char[], const char[], const char[]);
+
+/* cpdf_portfolio(pdf) makes the PDF into a PDF portfolio containing the files
+ * added with cpdf_portfolioAddFile, then clears that list. */
+void cpdf_portfolio(int);
+
 /* CHAPTER 18. Drawing on PDFs */
 
 /* cpdf_drawBegin sets up the drawing process. It must be called before any
@@ -1546,7 +1760,7 @@ void cpdf_drawBegin(void);
  * the given range. */
 void cpdf_drawEnd(int, int);
 
-/* cpdf_drawExtended(pdf, range, underneath, bates, filename) is the same as
+/* cpdf_drawEndExtended(pdf, range, underneath, bates, filename) is the same as
  * cpdf_drawEnd, but provides the special parameters which may be required when
  * using cpdf_drawSText. */
 void cpdf_drawEndExtended(int, int, int, int, char*);
@@ -1607,7 +1821,7 @@ void cpdf_drawClip(void);
  * even-odd winding rule. */
 void cpdf_drawClipEo(void);
 
-/* cpdf_drawStrokColGrey(g) changes to a greyscale stroke colourspace and sets
+/* cpdf_drawStrokeColGrey(g) changes to a greyscale stroke colourspace and sets
  * the stroke colour. */
 void cpdf_drawStrokeColGrey(double);
 
@@ -1836,3 +2050,156 @@ void* cpdf_getDictEntries(int, const char[], int*);
  * given range.
  */
 void cpdf_removeClipping(int, int);
+
+/* The following functions remove various parts of a document:
+ * cpdf_removeJavaScript(pdf) removes all JavaScript.
+ * cpdf_removeArticleThreads(pdf) removes article threads.
+ * cpdf_removePagePiece(pdf) removes page piece dictionaries.
+ * cpdf_removeSearchIndex(pdf) removes any search index.
+ * cpdf_removeOutputIntents(pdf) removes output intents.
+ * cpdf_removeWebCapture(pdf) removes web capture information.
+ * cpdf_removeProcsets(pdf) removes procedure sets.
+ * cpdf_removeAcroForm(pdf) removes the interactive form and its fields.
+ * cpdf_removeThumbnails(pdf) removes page thumbnails.
+ * cpdf_removePageComments(pdf) removes comments in page content streams. */
+void cpdf_removeJavaScript(int);
+void cpdf_removeArticleThreads(int);
+void cpdf_removePagePiece(int);
+void cpdf_removeSearchIndex(int);
+void cpdf_removeOutputIntents(int);
+void cpdf_removeWebCapture(int);
+void cpdf_removeProcsets(int);
+void cpdf_removeAcroForm(int);
+void cpdf_removeThumbnails(int);
+void cpdf_removePageComments(int);
+
+/* cpdf_containsJavaScript(pdf) returns true if the document contains
+ * JavaScript. */
+int cpdf_containsJavaScript(int);
+
+/* cpdf_sanitize(pdf) removes attachments, JavaScript, metadata, link
+ * annotations, thumbnails, page comments and invisible text, and blanks the
+ * document information dictionary. */
+void cpdf_sanitize(int);
+
+/* cpdf_removeMarkedContent(pdf, range) removes marked content from pages in
+ * the range. */
+void cpdf_removeMarkedContent(int, int);
+
+/* Object specifications for the following functions are as for cpdf's -obj:
+ * an object number e.g "4", a chain of keys from the trailer e.g
+ * "/Root/Pages", from an object number e.g "4/Resources", or from a page
+ * e.g "P1/Contents". */
+
+/* cpdf_getObjJSON(pdf, objspec, length) returns the object in JSON format and
+ * fills in its length. */
+void* cpdf_getObjJSON(int, const char[], int*);
+
+/* cpdf_replaceObj(pdf, chain, json) replaces the object at the given chain of
+ * keys from the trailer, e.g "/Root/PageMode", with the one given in CPDFJSON
+ * format, e.g "{\"N\": \"/UseThumbs\"}" for a name. */
+void cpdf_replaceObj(int, const char[], const char[]);
+
+/* cpdf_removeObj(pdf, objnum) removes the object with the given number, given
+ * as a string e.g "4". */
+void cpdf_removeObj(int, const char[]);
+
+/* cpdf_extractStream(pdf, objspec, decompress, length) returns the data of a
+ * stream object, optionally decompressed, and fills in its length. */
+void* cpdf_extractStream(int, const char[], int, int*);
+
+/* cpdf_replaceStream(pdf, objspec, filename) replaces the data of a stream
+ * object with the contents of the given file. */
+void cpdf_replaceStream(int, const char[], const char[]);
+
+/* CHAPTER 20. Accessibility (PDF/UA) */
+
+/* cpdf_verifyJSON(pdf, test, length) runs the PDF/UA-1 Matterhorn protocol
+ * tests, or only the named one (e.g "01-005") if test is not "", returning
+ * failures as a JSON array, and filling in its length. */
+void* cpdf_verifyJSON(int, const char[], int*);
+
+/* cpdf_markAs(pdf, subformat) marks the document as conforming to PDF/UA-1 or
+ * PDF/UA-2. It does not check conformance. */
+void cpdf_markAs(int, enum cpdf_pdfuaSubformat);
+
+/* cpdf_removeMark(pdf) removes any PDF/UA conformance mark. */
+void cpdf_removeMark(int);
+
+/* cpdf_extractStructTree(pdf, length) returns the structure tree as JSON, and
+ * fills in its length. */
+void* cpdf_extractStructTree(int, int*);
+
+/* cpdf_replaceStructTree(pdf, data, length) replaces the structure tree with
+ * one, edited, from cpdf_extractStructTree. */
+void cpdf_replaceStructTree(int, void*, int);
+
+/* cpdf_removeStructTree(pdf) removes the whole structure tree. */
+void cpdf_removeStructTree(int);
+
+/* cpdf_markAsArtifact(pdf) marks all page content as artifact. */
+void cpdf_markAsArtifact(int);
+
+/* CHAPTER 21. Redaction */
+
+/*
+ * Redaction is controlled by settings which persist between calls until
+ * changed or reset with cpdf_redactReset.
+ */
+
+/* cpdf_redactReset() restores the default redaction settings. */
+void cpdf_redactReset(void);
+
+/* cpdf_redactSetSpecs(text, images, inline_images, vectors, annotations) sets
+ * what happens to each kind of content within the redacted area. Each is
+ * "leave", or "remove" or "chop" optionally followed by ",touches",
+ * ",encloses" or ",covers<n>" (n a percentage 0..99) e.g "remove,encloses".
+ * Defaults: text "remove,covers25", others "leave". */
+void cpdf_redactSetSpecs(const char[], const char[], const char[], const char[],
+                         const char[]);
+
+/* cpdf_redactSetLinkSpecs(bookmarks, links, structure) sets what happens to
+ * bookmarks and links ("leave", "remove,touches" or "remove,page") and to the
+ * structure tree ("leave", "remove,innermost", "remove,containing" or
+ * "remove,all"). Defaults: all "leave". */
+void cpdf_redactSetLinkSpecs(const char[], const char[], const char[]);
+
+/* cpdf_redactSetAppearance(show, r, g, b, outline, opacity, linewidth,
+ * underneath) sets whether and how redacted areas are drawn: colour, whether
+ * outlined (with line width) rather than filled, opacity, and whether
+ * underneath the remaining content. Defaults: show, black, filled, opacity 1,
+ * linewidth 1, not underneath. */
+void cpdf_redactSetAppearance(int, double, double, double, int, double, double,
+                              int);
+
+/* cpdf_redactSetInvert(invert) redacts everything outside the shapes rather
+ * than inside. Default: false. */
+void cpdf_redactSetInvert(int);
+
+/* cpdf_redactSetApplyAppearance(b) uses the appearance from redaction
+ * annotations when applying them. Default: false. */
+void cpdf_redactSetApplyAppearance(int);
+
+/* cpdf_redactSetSanitize(b) additionally sanitizes the document (see
+ * cpdf_sanitize) after redacting. Default: false. */
+void cpdf_redactSetSanitize(int);
+
+/* cpdf_redactPages(pdf, range) redacts the whole of each page in the range. */
+void cpdf_redactPages(int, int);
+
+/* cpdf_redactShape(pdf, range, rectangles) redacts the given rectangles on
+ * each page in the range. Rectangles are as for cpdf's -redact-shape e.g "100
+ * 100 200 300" (x y w h) or several separated by semicolons. */
+void cpdf_redactShape(int, int, const char[]);
+
+/* cpdf_redactApply(pdf, range) applies the redaction annotations on pages in
+ * the range. */
+void cpdf_redactApply(int, int);
+
+/* cpdf_redactApplyType(pdf, range, subtype) applies annotations of another
+ * subtype, e.g "Square" or "Highlight", as redactions. */
+void cpdf_redactApplyType(int, int, const char[]);
+
+/* cpdf_showBoundingBoxes(pdf, range) draws the bounding boxes of page content
+ * on pages in the range, which can help in choosing redaction shapes. */
+void cpdf_showBoundingBoxes(int, int);

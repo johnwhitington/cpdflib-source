@@ -12,6 +12,9 @@ let embed_std14_dir = ref ""
 
 let json_utf8 = ref false
 
+(* If true, operations preserve PDF/UA structure trees where cpdf can. *)
+let process_struct_trees = ref false
+
 let setFast () =
   fast := true
 
@@ -32,6 +35,11 @@ let _ = Callback.register "setSlow" setSlow
 let _ = Callback.register "embedStd14" embedStd14
 let _ = Callback.register "embedStd14Dir" embedStd14Dir
 let _ = Callback.register "JSONUTF8" jsonUTF8
+
+let setProcessStructTrees b =
+  process_struct_trees := b
+
+let _ = Callback.register "setProcessStructTrees" setProcessStructTrees
 
 let version = "2.7"
 
@@ -537,37 +545,32 @@ let decryptPdfOwner i p =
     with
       e -> handle_error "decryptPdfOwner" e; err_unit
 
+(* Errors propagate to the caller, which reports them. *)
+let encryption_of encryption_method permissions owner_password user_password =
+  {Pdfwrite.encryption_method = encryption_method;
+   Pdfwrite.permissions = Array.to_list permissions;
+   Pdfwrite.owner_password = owner_password;
+   Pdfwrite.user_password = user_password}
+
 let toFileEncrypted_inner
-  ?(preserve_objstm = true) ?(generate_objstm = false)
+  ?(preserve_objstm = false) ?(generate_objstm = false)
   ?(compress_objstm = true)
   pdf encryption_method permissions owner_password user_password linearize makeid filename
 =
-  try
-    let encryption =
-      {Pdfwrite.encryption_method = encryption_method;
-       Pdfwrite.permissions = Array.to_list permissions;
-       Pdfwrite.owner_password = owner_password;
-       Pdfwrite.user_password = user_password}
-    in
-      Pdfwrite.pdf_to_file_options (Some encryption) makeid pdf filename
-  with
-    e -> handle_error "toFileEncryptedInner" e; err_unit
+  Pdfwrite.pdf_to_file_options
+    ~preserve_objstm ~generate_objstm ~compress_objstm
+    (Some (encryption_of encryption_method permissions owner_password user_password))
+    makeid pdf filename
 
 let toFileMemoryEncrypted_inner
-  ?(preserve_objstm = true) ?(generate_objstm = false)
+  ?(preserve_objstm = false) ?(generate_objstm = false)
   ?(compress_objstm = true)
   pdf encryption_method permissions owner_password user_password linearize makeid o
 =
-  try
-    let encryption =
-      {Pdfwrite.encryption_method = encryption_method;
-       Pdfwrite.permissions = Array.to_list permissions;
-       Pdfwrite.owner_password = owner_password;
-       Pdfwrite.user_password = user_password}
-    in
-      Pdfwrite.pdf_to_output (Some encryption) makeid pdf o
-  with
-    e -> handle_error "toFileEncryptedInner" e; err_unit
+  Pdfwrite.pdf_to_output
+    ~preserve_objstm ~generate_objstm ~compress_objstm
+    (Some (encryption_of encryption_method permissions owner_password user_password))
+    makeid pdf o
 
 let read_method = function
   | 0 -> Pdfwrite.PDF40bit
@@ -594,40 +597,40 @@ let read_perms perms =
      | _ -> failwith "unknown permission")
     perms
 
-let toFileEncrypted i mthd perms user owner linearize makeid filename =
+let toFileEncrypted i mthd perms owner user linearize makeid filename =
   try
     Pdf.remove_unreferenced (lookup_pdf i);
     toFileEncrypted_inner
-      (lookup_pdf i) (read_method mthd) (read_perms perms) user owner linearize makeid filename
+      (lookup_pdf i) (read_method mthd) (read_perms perms) owner user linearize makeid filename
   with
     e -> handle_error "toFileEncrypted" e; err_unit
 
-let toFileMemoryEncrypted i mthd perms user owner linearize makeid =
+let toFileMemoryEncrypted i mthd perms owner user linearize makeid =
   try
     let pdf = lookup_pdf i in
       Pdf.remove_unreferenced pdf;
       let o, bytes = Pdfio.input_output_of_bytes (100 * 1024) in
         toFileMemoryEncrypted_inner
-          (lookup_pdf i) (read_method mthd) (read_perms perms) user owner linearize makeid o;
+          (lookup_pdf i) (read_method mthd) (read_perms perms) owner user linearize makeid o;
         Pdfio.raw_of_bytes
           (Pdfio.extract_bytes_from_input_output o bytes)
   with
-    e -> handle_error "toFileMemory" e; err_data
+    e -> handle_error "toFileMemoryEncrypted" e; err_data
 
 let toFileEncryptedExt
-  i mthd perms user owner linearize makeid
+  i mthd perms owner user linearize makeid
   preserve_objstm generate_objstm compress_objstm filename
 =
   try
     Pdf.remove_unreferenced (lookup_pdf i);
     toFileEncrypted_inner
       ~preserve_objstm ~generate_objstm ~compress_objstm
-      (lookup_pdf i) (read_method mthd) (read_perms perms) user owner linearize makeid filename
+      (lookup_pdf i) (read_method mthd) (read_perms perms) owner user linearize makeid filename
   with
     e -> handle_error "toFileEncryptedExt" e; err_unit
 
 let toFileMemoryEncryptedExt
-  i mthd perms user owner linearize makeid 
+  i mthd perms owner user linearize makeid 
   preserve_objstm generate_objstm compress_objstm
 =
   try
@@ -636,11 +639,11 @@ let toFileMemoryEncryptedExt
       let o, bytes = Pdfio.input_output_of_bytes (100 * 1024) in
         toFileMemoryEncrypted_inner
           ~preserve_objstm ~generate_objstm ~compress_objstm
-          (lookup_pdf i) (read_method mthd) (read_perms perms) user owner linearize makeid o;
+          (lookup_pdf i) (read_method mthd) (read_perms perms) owner user linearize makeid o;
         Pdfio.raw_of_bytes
           (Pdfio.extract_bytes_from_input_output o bytes)
   with
-    e -> handle_error "toFileMemory" e; err_data
+    e -> handle_error "toFileMemoryEncryptedExt" e; err_data
 
 let _ = Callback.register "fromFile" fromFile
 let _ = Callback.register "fromFileLazy" fromFileLazy
@@ -661,6 +664,54 @@ let _ = Callback.register "all" all
 let _ = Callback.register "isEncrypted" isEncrypted
 let _ = Callback.register "toFileEncrypted" toFileEncrypted
 let _ = Callback.register "toFileEncryptedExt" toFileEncryptedExt
+
+(* Revisions *)
+let numberRevisions filename =
+  try
+    let ch = open_in_bin filename in
+      try
+        let r = Pdfread.revisions (Pdfio.input_of_channel ch) in
+          close_in ch;
+          r
+      with
+        e -> close_in ch; raise e
+  with
+    e -> handle_error "numberRevisions" e; err_int
+
+let fromFileRevision filename userpw revision =
+  try
+    new_pdf (Pdfread.pdf_of_file ~revision (Some userpw) None filename)
+  with
+    e -> handle_error "fromFileRevision" e; err_int
+
+let _ = Callback.register "numberRevisions" numberRevisions
+let _ = Callback.register "fromFileRevision" fromFileRevision
+
+(* Paths to external tools, used by image processing, rasterization and
+   redaction. *)
+let path_to_gs =
+  ref (match Sys.os_type with "Unix" -> "gs" | _ -> "gswin64c.exe")
+
+let path_to_im =
+  ref (match Sys.os_type with "Unix" -> "magick" | _ -> "magick.exe")
+
+let path_to_jbig2enc = ref ""
+let path_to_jbig2dec = ref ""
+let path_to_p2p = ref ""
+
+let setToolPath tool path =
+  try
+    match tool with
+    | "gs" -> path_to_gs := path
+    | "magick" -> path_to_im := path
+    | "jbig2enc" -> path_to_jbig2enc := path
+    | "jbig2dec" -> path_to_jbig2dec := path
+    | "pnmtopng" -> path_to_p2p := path
+    | _ -> failwith ("setToolPath: unknown tool " ^ tool)
+  with
+    e -> handle_error "setToolPath" e; err_unit
+
+let _ = Callback.register "setToolPath" setToolPath
 
 (* CHAPTER 2. Merging and Splitting *)
 let list_all pdf = ilist 1 (pages pdf)
@@ -745,6 +796,13 @@ let read_position f1 f2 = function
   | n -> failwith ("read_position" ^ string_of_int n)
 
 let bl0_1, bl0_2, bl0_3 = 0., 0., 7
+
+(* Boxes are given as "/MediaBox", "/CropBox", "/BleedBox", "/TrimBox" or
+   "/ArtBox". The empty string means "/MediaBox". *)
+let check_box = function
+  | "" -> "/MediaBox"
+  | ("/MediaBox" | "/CropBox" | "/BleedBox" | "/TrimBox" | "/ArtBox") as b -> b
+  | b -> failwith ("unknown box " ^ b)
 
 (* For turning functions which return a new PDF into ones which update the given
 pdf. The PDF which is newly created should be thrown away. *)
@@ -944,6 +1002,35 @@ let _ = Callback.register "trimMarks" trimMarks
 let _ = Callback.register "showBoxes" showBoxes
 let _ = Callback.register "hardBox" hardBox
 
+let centerToFit pdf range w h =
+  try
+    update_pdf
+      (Cpdfpage.center_to_fit (many (w, h) (pages pdf)) (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+      (lookup_pdf pdf)
+  with
+    e -> handle_error "centerToFit" e; err_unit
+
+let centerToFitPaper pdf range papersize =
+  try
+    let w, h = points_of_papersize (papersize_of_int papersize) in
+      update_pdf
+        (Cpdfpage.center_to_fit (many (w, h) (pages pdf)) (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+        (lookup_pdf pdf)
+  with
+    e -> handle_error "centerToFitPaper" e; err_unit
+
+let stretch pdf range w h =
+  try
+    update_pdf
+      (Cpdfpage.stretch ~fast:!fast (many (w, h) (pages pdf)) (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+      (lookup_pdf pdf)
+  with
+    e -> handle_error "stretch" e; err_unit
+
+let _ = Callback.register "centerToFit" centerToFit
+let _ = Callback.register "centerToFitPaper" centerToFitPaper
+let _ = Callback.register "stretch" stretch
+
 (* CHAPTER 5. Compression *)
 let compress pdf =
   try update_pdf (Cpdfsqueeze.recompress_pdf (lookup_pdf pdf)) (lookup_pdf pdf) with
@@ -1062,9 +1149,9 @@ let endSetBookmarkInfo pdf =
     with
       e -> handle_error "endSetBookmarkInfo" e; err_unit
 
-let getBookmarksJSON pdf =
+let getBookmarksJSON pdf preserve_actions =
   try
-    Pdfio.raw_of_bytes (Cpdfbookmarks.get_bookmarks_json ~json_preserve_actions:false (lookup_pdf pdf))
+    Pdfio.raw_of_bytes (Cpdfbookmarks.get_bookmarks_json ~json_preserve_actions:preserve_actions (lookup_pdf pdf))
   with
     e -> handle_error "getBookmarksJSON" e; err_data
 
@@ -1083,10 +1170,10 @@ let fontpack_of_fontname fontname =
       try snd (Hashtbl.find Cpdfdrawcontrol.ttfs fontname) with
         Not_found -> failwith "TTF font not found in table"
 
-let tableOfContents pdf fontname fontsize title bookmark =
+let tableOfContents pdf fontname fontsize title bookmark dotleader =
   try
     update_pdf
-      (Cpdftoc.typeset_table_of_contents ~process_struct_tree:false ~dotleader:false ~font:(fontpack_of_fontname fontname) ~fontsize ~title ~bookmark (lookup_pdf pdf))
+      (Cpdftoc.typeset_table_of_contents ~process_struct_tree:!process_struct_trees ~dotleader ~font:(fontpack_of_fontname fontname) ~fontsize ~title ~bookmark (lookup_pdf pdf))
       (lookup_pdf pdf)
   with
     e -> handle_error "tableOfContents" e; err_unit
@@ -1108,13 +1195,31 @@ let _ = Callback.register "getBookmarksJSON" getBookmarksJSON
 let _ = Callback.register "setBookmarksJSON" setBookmarksJSON
 let _ = Callback.register "tableOfContents" tableOfContents
 
+(* CHAPTER 7. Presentations *)
+let presentation pdf range transition duration horizontal inward direction effect_duration =
+  try
+    let p = lookup_pdf pdf in
+    let p' =
+      Cpdfpresent.presentation
+        (Array.to_list (lookup_range range))
+        (if transition = "" then None else Some transition)
+        (if duration < 0. then None else Some duration)
+        horizontal inward direction effect_duration p
+    in
+      if p'.Pdf.major = 1 then p'.Pdf.minor <- max p'.Pdf.minor 1;
+      update_pdf p' p
+  with
+    e -> handle_error "presentation" e; err_unit
+
+let _ = Callback.register "presentation" presentation
+
 (* CHAPTER 8. Logos, Watermarks and Stamps *)
-let stampExtended pdf pdf2 range isover scale_stamp_to_fit pos1 pos2 pos3 relative_to_cropbox =
+let stampExtended pdf pdf2 range isover scale_stamp_to_fit pos1 pos2 pos3 relative_to_box =
   try
     update_pdf
       (Cpdfpage.stamp
-         ~process_struct_tree:false
-         (if relative_to_cropbox then "/CropBox" else "/MediaBox")
+         ~process_struct_tree:!process_struct_trees
+         (check_box relative_to_box)
          (read_position pos1 pos2 pos3)
          false
          false
@@ -1129,14 +1234,17 @@ let stampExtended pdf pdf2 range isover scale_stamp_to_fit pos1 pos2 pos3 relati
     e -> handle_error "stampExtended" e; err_unit
 
 let stampOn pdf pdf2 range =
-  stampExtended pdf pdf2 range true false bl0_1 bl0_2 bl0_3 false
+  stampExtended pdf pdf2 range true false bl0_1 bl0_2 bl0_3 "/MediaBox"
 
 let stampUnder pdf pdf2 range =
-  stampExtended pdf pdf2 range false false bl0_1 bl0_2 bl0_3 false
+  stampExtended pdf pdf2 range false false bl0_1 bl0_2 bl0_3 "/MediaBox"
 
-let combinePages pdf pdf2 =
+let combinePages under over scale_to_fit underneath =
   try
-    new_pdf (Cpdfpage.combine_pages ~process_struct_tree:false !fast (lookup_pdf pdf2) (lookup_pdf pdf) false false)
+    new_pdf
+      (Cpdfpage.combine_pages
+         ~process_struct_tree:!process_struct_trees !fast
+         (lookup_pdf under) (lookup_pdf over) scale_to_fit underneath)
   with
     e -> handle_error "combinePages" e; err_int
 
@@ -1153,8 +1261,16 @@ type color = {r: float; g: float ; b: float}
 let rgb r g b = {r = r; g = g; b = b}
 
 
+let rotation_of_int = function
+  | 0 -> Cpdfaddtext.Rot0
+  | 90 -> Cpdfaddtext.Rot90
+  | 180 -> Cpdfaddtext.Rot180
+  | 270 -> Cpdfaddtext.Rot270
+  | n -> failwith (Printf.sprintf "bad text rotation %i: must be 0, 90, 180 or 270" n)
+
 let addText_inner
-  metrics pdf range text position linespacing bates fontname fontsize color underneath cropbox outline opacity justification midline topline filename linewidth embed_fonts
+  metrics pdf range text position linespacing bates bates_pad fontname fontsize color underneath
+  relative_to_box outline opacity justification midline topline rotation url_border filename linewidth
 =
   let newpdf =
     (Cpdfaddtext.addtexts
@@ -1164,7 +1280,7 @@ let addText_inner
        fontname (* font name *)
        (fontpack_of_fontname fontname) (* font pack *)
        bates (* bates number *)
-       None (* pad bates *)
+       (if bates_pad > 0 then Some bates_pad else None) (* pad bates *)
        (Cpdfutil.RGB (color.r, color.g, color.b)) (* colour *)
        position (* position *)
        linespacing (* line spacing *)
@@ -1172,16 +1288,16 @@ let addText_inner
        underneath (* underneath *)
        text (* text *)
        (Array.to_list range) (* page range *)
-       (if cropbox then "/CropBox" else "/MediaBox") (* relative to box *)
+       (check_box relative_to_box) (* relative to box *)
        opacity (* opacity *)
        justification (* justification *)
        midline (* relative to midline *)
        topline (* relative to topline *)
-       Cpdfaddtext.Rot0 (* rotation *)
+       (rotation_of_int rotation) (* rotation *)
        filename (* file name *)
        "0 0" (* shift *)
        ~raw:false
-       false (* URL border *)
+       url_border (* URL border *)
        pdf (* pdf *))
   in
     if not metrics then
@@ -1192,14 +1308,28 @@ let addText_inner
       end
 
 let addText
-  metrics pdf range text pos f1 f2 linespace bates font size r g b
-  underneath cropbox outline opacity justification midline topline filename linewidth embed_fonts
+  metrics pdf range text pos f1 f2 linespace bates bates_pad font size r g b
+  underneath relative_to_box outline opacity justification midline topline rotation url_border filename linewidth
 =
   try
     addText_inner metrics (lookup_pdf pdf) (lookup_range range) text (read_position f1 f2 pos)
-    linespace bates font size (rgb r g b) underneath cropbox outline opacity justification midline topline filename linewidth embed_fonts
+    linespace bates bates_pad font size (rgb r g b) underneath relative_to_box outline opacity justification midline topline
+    rotation url_border filename linewidth
   with
     e -> handle_error "addText" e; err_unit
+
+let addRectangle pdf range w h pos f1 f2 r g b outline linewidth opacity relative_to_box underneath =
+  try
+    update_pdf
+      (Cpdfaddtext.addrectangle
+         !fast (Printf.sprintf "%f %f" w h) (Cpdfutil.RGB (r, g, b)) outline linewidth opacity
+         (read_position f1 f2 pos) (check_box relative_to_box) underneath
+         (Array.to_list (lookup_range range)) (lookup_pdf pdf))
+      (lookup_pdf pdf)
+  with
+    e -> handle_error "addRectangle" e; err_unit
+
+let _ = Callback.register "addRectangle" addRectangle
 
 let textWidth fontname text =
   try
@@ -1238,19 +1368,19 @@ let _ = Callback.register "stampAsXObject" stampAsXObject
 (* CHAPTER 9. Multipage facilities *)
 let impose pdf x y fit columns rtl btt center margin spacing linewidth =
   try
-    update_pdf (Cpdfimpose.impose ~process_struct_tree:false ~x ~y ~fit ~columns ~rtl ~btt ~center ~margin ~spacing ~linewidth ~fast:!fast (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdfimpose.impose ~process_struct_tree:!process_struct_trees ~x ~y ~fit ~columns ~rtl ~btt ~center ~margin ~spacing ~linewidth ~fast:!fast (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "impose" e; err_unit
 
 let twoUp pdf =
   try
-    update_pdf (Cpdfimpose.twoup ~process_struct_tree:false !fast (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdfimpose.twoup ~process_struct_tree:!process_struct_trees !fast (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "twoUp" e; err_unit
 
 let twoUpStack pdf =
   try
-    update_pdf (Cpdfimpose.twoup_stack ~process_struct_tree:false !fast (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdfimpose.twoup_stack ~process_struct_tree:!process_struct_trees !fast (lookup_pdf pdf)) (lookup_pdf pdf)
   with
     e -> handle_error "twoUpStack" e; err_unit
 
@@ -1321,15 +1451,35 @@ let _ = Callback.register "chopH" chopH
 let _ = Callback.register "chopV" chopV
 
 (* CHAPTER 10. Annotations *)
-let annotationsJSON pdf =
+(* Annotation subtypes are given in PDF syntax e.g "/Link /Highlight". The
+   empty string means no filter. As with cpdf's command line, both lists are
+   always given, since Cpdfannot only consults subtypes_no when subtypes is
+   Some []. *)
+let annotation_subtypes s =
+  match String.trim s with
+  | "" -> Some []
+  | s ->
+      match Pdfread.parse_single_object ("[" ^ s ^ "]") with
+      | Pdf.Array l ->
+          Some (map (function Pdf.Name n -> Cpdfannot.subtype_of_string n | _ -> failwith ("bad annotation subtypes " ^ s)) l)
+      | _ -> failwith ("bad annotation subtypes " ^ s)
+
+let annotationsJSON pdf range subtypes subtypes_no =
   try
-    Pdfio.raw_of_bytes (Cpdfannot.get_annotations_json (lookup_pdf pdf) (ilist 1 (Pdfpage.endpage (lookup_pdf pdf))))
+    Pdfio.raw_of_bytes
+      (Cpdfannot.get_annotations_json
+         ?subtypes:(annotation_subtypes subtypes) ?subtypes_no:(annotation_subtypes subtypes_no)
+         (lookup_pdf pdf) (Array.to_list (lookup_range range)))
   with
     e -> handle_error "annotationsJSON" e; err_data
 
-let removeAnnotations pdf range =
+let removeAnnotations pdf range subtypes subtypes_no =
   try
-    update_pdf (Cpdfannot.remove_annotations (Array.to_list (lookup_range range)) (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf
+      (Cpdfannot.remove_annotations
+         ?subtypes:(annotation_subtypes subtypes) ?subtypes_no:(annotation_subtypes subtypes_no)
+         (Array.to_list (lookup_range range)) (lookup_pdf pdf))
+      (lookup_pdf pdf)
   with
     e -> handle_error "removeAnnotations" e; err_unit
 
@@ -1343,6 +1493,54 @@ let setAnnotationsJSON pdf data =
 let _ = Callback.register "annotationsJSON" annotationsJSON
 let _ = Callback.register "removeAnnotations" removeAnnotations
 let _ = Callback.register "setAnnotationsJSON" setAnnotationsJSON
+
+let flattenAnnotations pdf range subtypes subtypes_no =
+  try
+    update_pdf
+      (Cpdfannot.flatten
+         ?subtypes:(annotation_subtypes subtypes) ?subtypes_no:(annotation_subtypes subtypes_no)
+         (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+      (lookup_pdf pdf)
+  with
+    e -> handle_error "flattenAnnotations" e; err_unit
+
+let copyAnnotations from_pdf to_pdf range =
+  try
+    Cpdfannot.copy_annotations (Array.to_list (lookup_range range)) (lookup_pdf from_pdf) (lookup_pdf to_pdf)
+  with
+    e -> handle_error "copyAnnotations" e; err_unit
+
+(* Colours used by cpdf for redaction annotations by default. *)
+let redaction_red = Cpdfutil.RGB (0.858826, 0.203918, 0.145096)
+
+let addRedactionAnnotation pdf range minx miny maxx maxy overlay fontname fontsize =
+  try
+    update_pdf
+      (Cpdfannot.add_annotation
+         (minx, miny, maxx, maxy)
+         ~fill_color:(Cpdfutil.RGB (0., 0., 0.))
+         ~outline_color:redaction_red
+         ~applied_opacity:1.
+         ~overlay:(if overlay = "" then None else Some overlay)
+         ~overlay_text_colour:redaction_red
+         ~overlay_justification:Cpdfutil.LeftJustify
+         ~overlay_repeat:false
+         ~overlay_auto_size:false
+         ~font:(fontpack_of_fontname fontname)
+         ~fontsize
+         ~text_opacity:1.
+         ~linespacing:1.
+         ~linewidth:1.
+         ~outline:false
+         (lookup_pdf pdf)
+         (Array.to_list (lookup_range range)))
+      (lookup_pdf pdf)
+  with
+    e -> handle_error "addRedactionAnnotation" e; err_unit
+
+let _ = Callback.register "flattenAnnotations" flattenAnnotations
+let _ = Callback.register "copyAnnotations" copyAnnotations
+let _ = Callback.register "addRedactionAnnotation" addRedactionAnnotation
 
 (* CHAPTER 11. Document Information and Metadata *)
 
@@ -2225,6 +2423,68 @@ let _ = Callback.register "getMetadata" getMetadata
 let _ = Callback.register "pageInfoJSON" pageInfoJSON
 let _ = Callback.register "compositionJSON" compositionJSON
 
+let setLanguage pdf language =
+  try Cpdfmetadata.set_language (lookup_pdf pdf) language with
+    e -> handle_error "setLanguage" e; err_unit
+
+let getLanguage pdf =
+  try
+    match Cpdfmetadata.language (lookup_pdf pdf) with Some l -> l | None -> ""
+  with
+    e -> handle_error "getLanguage" e; err_string
+
+let removeAllMetadata pdf =
+  try update_pdf (Cpdfmetadata.remove_all_metadata (lookup_pdf pdf)) (lookup_pdf pdf) with
+    e -> handle_error "removeAllMetadata" e; err_unit
+
+let addPageLabelsJSON pdf data =
+  try
+    let json = Cpdfyojson.Safe.from_string (Pdfio.string_of_bytes (Pdfio.bytes_of_raw data)) in
+      Cpdfpagelabels.add_page_labels_json (lookup_pdf pdf) json
+  with
+    e -> handle_error "addPageLabelsJSON" e; err_unit
+
+(* Basic digital signature information, as JSON. Follows the -sig-info
+   implementation in cpdfcommand.ml. *)
+let signatureInfoJSON pdf =
+  try
+    let pdf = lookup_pdf pdf in
+    let name_or_empty d k =
+      match Pdf.lookup_direct pdf k d with Some (Pdf.Name n) -> n | _ -> ""
+    in
+    let sigs = ref [] in
+      Pdf.objiter
+        (fun _ obj ->
+           match Pdf.lookup_direct pdf "/FT" obj with
+           | Some (Pdf.Name "/Sig") ->
+               begin match Pdf.lookup_direct pdf "/V" obj with
+               | Some d ->
+                   let sigtype = match name_or_empty d "/Type" with "" -> "Sig" | n -> n in
+                   let signame =
+                     match Pdf.lookup_direct pdf "/Name" d with
+                     | Some (Pdf.String s) -> (try Pdftext.utf8_of_pdfdocstring s with _ -> "")
+                     | _ -> ""
+                   in
+                     sigs :=
+                       `Assoc [("/Type", `String sigtype);
+                               ("/Filter", `String (name_or_empty d "/Filter"));
+                               ("/SubFilter", `String (name_or_empty d "/SubFilter"));
+                               ("/Name", `String signame)]
+                       :: !sigs
+               | None -> ()
+               end
+           | _ -> ())
+        pdf;
+      Pdfio.raw_of_bytes (Pdfio.bytes_of_string (Cpdfyojson.Safe.pretty_to_string (`List (rev !sigs))))
+  with
+    e -> handle_error "signatureInfoJSON" e; err_data
+
+let _ = Callback.register "setLanguage" setLanguage
+let _ = Callback.register "getLanguage" getLanguage
+let _ = Callback.register "removeAllMetadata" removeAllMetadata
+let _ = Callback.register "addPageLabelsJSON" addPageLabelsJSON
+let _ = Callback.register "signatureInfoJSON" signatureInfoJSON
+
 (* CHAPTER 12. File Attachments *)
 let attachFile filename pdf =
   try
@@ -2310,12 +2570,46 @@ let _ = Callback.register "getAttachmentName" getAttachmentName
 let _ = Callback.register "getAttachmentPage" getAttachmentPage
 let _ = Callback.register "getAttachmentData" getAttachmentData
 
+let attachFileExtended filename pdf pagenumber relationship description =
+  try
+    update_pdf
+      (Cpdfattach.attach_file
+         false
+         (if pagenumber < 1 then None else Some pagenumber)
+         (lookup_pdf pdf)
+         (if relationship = "" then None else Some relationship)
+         (if description = "" then None else Some description)
+         filename)
+      (lookup_pdf pdf)
+  with
+    e -> handle_error "attachFileExtended" e; err_unit
+
+let getAttachmentDescription serial =
+  try
+    match (select (serial + 1) !attachments).Cpdfattach.description with
+    | Some d -> d
+    | None -> ""
+  with e ->
+    handle_error "getAttachmentDescription" e; err_string
+
+let getAttachmentRelationship serial =
+  try
+    match (select (serial + 1) !attachments).Cpdfattach.relationship with
+    | Some r -> r
+    | None -> ""
+  with e ->
+    handle_error "getAttachmentRelationship" e; err_string
+
+let _ = Callback.register "attachFileExtended" attachFileExtended
+let _ = Callback.register "getAttachmentDescription" getAttachmentDescription
+let _ = Callback.register "getAttachmentRelationship" getAttachmentRelationship
+
 (* CHAPTER 13. Images *)
 let imagejson = ref `Null
 
-let startGetImages pdf =
+let startGetImages pdf inline =
   try
-    imagejson := Cpdfimage.images ~inline:false (lookup_pdf pdf) (ilist 1 (Pdfpage.endpage (lookup_pdf pdf)));
+    imagejson := Cpdfimage.images ~inline (lookup_pdf pdf) (ilist 1 (Pdfpage.endpage (lookup_pdf pdf)));
     match !imagejson with `List l -> length l | _ -> 0
   with e ->
     handle_error "startGetImages" e; err_int
@@ -2396,11 +2690,14 @@ let endGetImages () =
 
 let images = ref [||]
 
-let startGetImageResolution pdf res = 
-  images :=
-    Array.of_list
-      (Cpdfimage.image_resolution ~inline:true (lookup_pdf pdf) (ilist 1 (Pdfpage.endpage (lookup_pdf pdf))) res);
-  Array.length !images
+let startGetImageResolution pdf res inline =
+  try
+    images :=
+      Array.of_list
+        (Cpdfimage.image_resolution ~inline (lookup_pdf pdf) (ilist 1 (Pdfpage.endpage (lookup_pdf pdf))) res);
+    Array.length !images
+  with
+    e -> handle_error "startGetImageResolution" e; err_int
 
 let endGetImageResolution () =
   images := [||]
@@ -2447,15 +2744,15 @@ let getImageResolutionObjNum serial =
   with e ->
     handle_error "getImageResolutionObjNum" e; err_int
 
-let imageResolutionJSON pdf res =
+let imageResolutionJSON pdf res inline =
   try
-    Pdfio.raw_of_bytes (Cpdfimage.image_resolution_json ~inline:false (lookup_pdf pdf) (ilist 1 (Pdfpage.endpage (lookup_pdf pdf))) res)
+    Pdfio.raw_of_bytes (Cpdfimage.image_resolution_json ~inline (lookup_pdf pdf) (ilist 1 (Pdfpage.endpage (lookup_pdf pdf))) res)
   with
     e -> handle_error "imageResolutionJSON" e; err_data
 
-let imagesJSON pdf =
+let imagesJSON pdf inline =
   try
-    Pdfio.raw_of_bytes (Pdfio.bytes_of_string (Cpdfyojson.Safe.pretty_to_string (Cpdfimage.images ~inline:false (lookup_pdf pdf) (ilist 1 (Pdfpage.endpage (lookup_pdf pdf))))))
+    Pdfio.raw_of_bytes (Pdfio.bytes_of_string (Cpdfyojson.Safe.pretty_to_string (Cpdfimage.images ~inline (lookup_pdf pdf) (ilist 1 (Pdfpage.endpage (lookup_pdf pdf))))))
   with
     e -> handle_error "imagesJSON" e; err_data
 
@@ -2579,6 +2876,80 @@ let squeezeInMemory pdf =
 
 let _ = Callback.register "squeezeInMemory" squeezeInMemory
 
+(* Images: extraction, processing and rasterization *)
+let none_if_empty = function "" -> None | x -> Some x
+
+let extractImages pdf range output_spec merge_masks inline =
+  try
+    Cpdfimage.extract_images
+      ~merge_masks ~inline ~raw:false
+      ?path_to_p2p:(none_if_empty !path_to_p2p) ?path_to_im:(none_if_empty !path_to_im)
+      Cpdfmetadata.Stripped false false
+      (lookup_pdf pdf) (Array.to_list (lookup_range range)) output_spec
+  with
+    e -> handle_error "extractImages" e; err_unit
+
+let extractSingleImage pdf objnum output_spec merge_masks =
+  try
+    Cpdfimage.extract_single_image
+      ~merge_masks ~raw:false
+      ?path_to_p2p:(none_if_empty !path_to_p2p) ?path_to_im:(none_if_empty !path_to_im)
+      Cpdfmetadata.Stripped (lookup_pdf pdf) objnum output_spec
+  with
+    e -> handle_error "extractSingleImage" e; err_unit
+
+(* Defaults for those parameters not exposed are those of cpdf. *)
+let processImages
+  pdf range q qlossless qlossless2000 onebppmethod dpi_threshold factor
+  jpeg_to_jpeg_scale jpeg_to_jpeg_dpi force
+=
+  try
+    Cpdfimage.process
+      ~im:!path_to_im ~force ~q ~qlossless ~qlossless2000 ~onebppmethod
+      ~jbig2_lossy_threshold:0.85 ~length_threshold:100 ~percentage_threshold:99.
+      ~pixel_threshold:25 ~dpi_threshold ~factor ~interpolate:false
+      ~jpeg_to_jpeg_scale ~jpeg_to_jpeg_dpi
+      ~path_to_jbig2dec:!path_to_jbig2dec ~path_to_jbig2enc:!path_to_jbig2enc
+      ~path_to_convert:!path_to_im
+      (Array.to_list (lookup_range range)) (lookup_pdf pdf)
+  with
+    e -> handle_error "processImages" e; err_unit
+
+let with_tempfiles f =
+  let tempfiles = ref [] in
+    Fun.protect
+      ~finally:(fun () -> iter (fun x -> try Sys.remove x with _ -> ()) !tempfiles)
+      (fun () -> f tempfiles)
+
+let rasterize pdf range device resolution =
+  try
+    with_tempfiles
+      (fun tempfiles ->
+        update_pdf
+          (Cpdfrasterize.rasterize
+             tempfiles !path_to_gs true !path_to_im false
+             true false device resolution false 75
+             (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+          (lookup_pdf pdf))
+  with
+    e -> handle_error "rasterize" e; err_unit
+
+let outputImages pdf range output_spec device resolution =
+  try
+    with_tempfiles
+      (fun tempfiles ->
+         Cpdfrasterize.write_images
+           tempfiles !path_to_gs true device resolution 75 None false true false
+           output_spec (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+  with
+    e -> handle_error "outputImages" e; err_unit
+
+let _ = Callback.register "extractImages" extractImages
+let _ = Callback.register "extractSingleImage" extractSingleImage
+let _ = Callback.register "processImages" processImages
+let _ = Callback.register "rasterize" rasterize
+let _ = Callback.register "outputImages" outputImages
+
 (* CHAPTER 15. PDF and JSON *)
 let outputJSON filename parse_content no_stream_data decompress_streams pdf =
   try
@@ -2620,6 +2991,34 @@ let fromJSONMemory rawbytes =
 
 let _ = Callback.register "fromJSON" fromJSON
 let _ = Callback.register "fromJSONMemory" fromJSONMemory
+
+let pageContentJSON pdf range =
+  try
+    let pdf = lookup_pdf pdf in
+    let range = Array.to_list (lookup_range range) in
+    let jsons =
+      option_map2
+        (fun page pnum ->
+           if mem pnum range then
+             Some
+               (`Assoc
+                  [("page", `Int pnum);
+                   ("contents",
+                     Cpdfcontent.to_json
+                       ~pdf
+                       ~mediabox:(Pdf.parse_rectangle pdf page.Pdfpage.mediabox)
+                       ~resources:page.Pdfpage.resources
+                       (Pdfops.parse_operators pdf page.Pdfpage.resources page.Pdfpage.content))])
+           else
+             None)
+        (Pdfpage.pages_of_pagetree pdf)
+        (ilist 1 (Pdfpage.endpage pdf))
+    in
+      Pdfio.raw_of_bytes (Pdfio.bytes_of_string (Cpdfyojson.Safe.pretty_to_string (`List jsons)))
+  with
+    e -> handle_error "pageContentJSON" e; err_data
+
+let _ = Callback.register "pageContentJSON" pageContentJSON
 
 (* CHAPTER 16. Optional Content Groups *)
 let ocgnamelist = ref [||]
@@ -2671,6 +3070,17 @@ let ocgOrderAll pdf =
 
 let _ = Callback.register "OCGOrderAll" ocgOrderAll
 
+let ocgRemove pdf =
+  try Cpdfocg.ocg_remove (lookup_pdf pdf) with
+    e -> handle_error "OCGRemove" e; err_unit
+
+let ocgReplace pdf filename =
+  try Cpdfocg.ocg_replace filename (lookup_pdf pdf) with
+    e -> handle_error "OCGReplace" e; err_unit
+
+let _ = Callback.register "OCGRemove" ocgRemove
+let _ = Callback.register "OCGReplace" ocgReplace
+
 (* CHAPTER 17. Creating new PDFs *)
 let blankDocument width height pages =
   try new_pdf (Cpdfcreate.blank_document width height pages) with
@@ -2689,72 +3099,76 @@ let contents_of_file filename =
     with
       _ -> close_in ch; raise Exit
 
-let textToPDF width height fontname fontsize filename =
+let textToPDF width height fontname fontsize r g b margin filename =
   try
     new_pdf
       (Cpdftexttopdf.typeset
-         ~process_struct_tree:false
+         ~process_struct_tree:!process_struct_trees
          ~papersize:(Pdfpaper.make Pdfunits.PdfPoint width height)
+         ?margin:(if margin < 0. then None else Some margin)
          ~font:(fontpack_of_fontname fontname)
-         ~fontsize ~colour:(Cpdfutil.RGB (0., 0., 0.)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (contents_of_file filename))
+         ~fontsize ~colour:(Cpdfutil.RGB (r, g, b)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (contents_of_file filename))
   with
     e -> handle_error "textToPDF" e; err_int
 
-let textToPDFPaper papersize fontname fontsize filename =
+let textToPDFPaper papersize fontname fontsize r g b margin filename =
   try
     new_pdf
       (Cpdftexttopdf.typeset
-         ~process_struct_tree:false
+         ~process_struct_tree:!process_struct_trees
          ~papersize:(papersize_of_int papersize)
+         ?margin:(if margin < 0. then None else Some margin)
          ~font:(fontpack_of_fontname fontname)
-         ~fontsize ~colour:(Cpdfutil.RGB (0., 0., 0.)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (contents_of_file filename)) with
+         ~fontsize ~colour:(Cpdfutil.RGB (r, g, b)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (contents_of_file filename)) with
     e -> handle_error "textToPDFPaper" e; err_int
 
-let textToPDFMemory width height fontname fontsize rawbytes =
+let textToPDFMemory width height fontname fontsize r g b margin rawbytes =
   try
     new_pdf
       (Cpdftexttopdf.typeset
-         ~process_struct_tree:false
+         ~process_struct_tree:!process_struct_trees
          ~papersize:(Pdfpaper.make Pdfunits.PdfPoint width height)
+         ?margin:(if margin < 0. then None else Some margin)
          ~font:(fontpack_of_fontname fontname)
-         ~fontsize ~colour:(Cpdfutil.RGB (0., 0., 0.)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (Pdfio.bytes_of_raw rawbytes)) with
+         ~fontsize ~colour:(Cpdfutil.RGB (r, g, b)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (Pdfio.bytes_of_raw rawbytes)) with
     e -> handle_error "textToPDFMemory" e; err_int
 
-let textToPDFPaperMemory papersize fontname fontsize rawbytes =
+let textToPDFPaperMemory papersize fontname fontsize r g b margin rawbytes =
   try
     new_pdf
       (Cpdftexttopdf.typeset
-         ~process_struct_tree:false
+         ~process_struct_tree:!process_struct_trees
          ~papersize:(papersize_of_int papersize)
+         ?margin:(if margin < 0. then None else Some margin)
          ~font:(fontpack_of_fontname fontname)
-         ~fontsize ~colour:(Cpdfutil.RGB (0., 0., 0.)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (Pdfio.bytes_of_raw rawbytes)) with
+         ~fontsize ~colour:(Cpdfutil.RGB (r, g, b)) ~opacity:1. ~linespacing:1. ~linewidth:1. ~outline:false (Pdfio.bytes_of_raw rawbytes)) with
     e -> handle_error "textToPDFPaperMemory" e; err_int
 
 let fromJPEGMemory rawbytes =
   try
     new_pdf
-      (Cpdfimage.image_of_input ~process_struct_tree:false (fun _ -> Cpdfimage.obj_of_jpeg_data ~path_to_im:"") (Pdfio.input_of_bytes (Pdfio.bytes_of_raw rawbytes)))
+      (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun _ -> Cpdfimage.obj_of_jpeg_data ~path_to_im:"") (Pdfio.input_of_bytes (Pdfio.bytes_of_raw rawbytes)))
   with
     e -> handle_error "fromJPEGMemory" e; err_int
 
 let fromPNGMemory rawbytes =
   try
     new_pdf
-      (Cpdfimage.image_of_input ~process_struct_tree:false (fun pdf -> Cpdfimage.obj_of_png_data pdf) (Pdfio.input_of_bytes (Pdfio.bytes_of_raw rawbytes)))
+      (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun pdf -> Cpdfimage.obj_of_png_data pdf) (Pdfio.input_of_bytes (Pdfio.bytes_of_raw rawbytes)))
   with
     e -> handle_error "fromPNGMemory" e; err_int
 
 let fromJPEG filename =
   try
     let input = Pdfio.input_of_bytes (contents_of_file filename) in
-      new_pdf (Cpdfimage.image_of_input ~process_struct_tree:false (fun _ -> Cpdfimage.obj_of_jpeg_data ~path_to_im:"") input)
+      new_pdf (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun _ -> Cpdfimage.obj_of_jpeg_data ~path_to_im:"") input)
   with
     e -> handle_error "fromJPEG" e; err_int
 
 let fromPNG filename =
   try
     let input = Pdfio.input_of_bytes (contents_of_file filename) in
-      new_pdf (Cpdfimage.image_of_input ~process_struct_tree:false (fun pdf -> Cpdfimage.obj_of_png_data pdf) input)
+      new_pdf (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun pdf -> Cpdfimage.obj_of_png_data pdf) input)
   with
     e -> handle_error "fromPNG" e; err_int
 
@@ -2768,6 +3182,45 @@ let _ = Callback.register "fromJPEG" fromJPEG
 let _ = Callback.register "fromPNG" fromPNG
 let _ = Callback.register "fromJPEGMemory" fromJPEGMemory
 let _ = Callback.register "fromPNGMemory" fromPNGMemory
+
+let subformat_of_int = function
+  | 0 -> Cpdfua.PDFUA1
+  | 1 -> Cpdfua.PDFUA2
+  | _ -> failwith "unknown PDF/UA subformat"
+
+let blankDocumentPDFUA subformat title papersize pages =
+  try
+    let paper = papersize_of_int papersize in
+      new_pdf
+        (match subformat_of_int subformat with
+         | Cpdfua.PDFUA1 -> Cpdfua.create_pdfua1 title paper pages
+         | Cpdfua.PDFUA2 -> Cpdfua.create_pdfua2 title paper pages)
+  with
+    e -> handle_error "blankDocumentPDFUA" e; err_int
+
+let portfolio_files = ref []
+
+let portfolioAddFile filename relationship description =
+  try
+    portfolio_files :=
+      {Cpdfportfolio.filename;
+       Cpdfportfolio.relationship = none_if_empty relationship;
+       Cpdfportfolio.description = none_if_empty description}
+      :: !portfolio_files
+  with
+    e -> handle_error "portfolioAddFile" e; err_unit
+
+let portfolio pdf =
+  try
+    let files = rev !portfolio_files in
+      portfolio_files := [];
+      Cpdfportfolio.portfolio (lookup_pdf pdf) files
+  with
+    e -> portfolio_files := []; handle_error "portfolio" e; err_unit
+
+let _ = Callback.register "blankDocumentPDFUA" blankDocumentPDFUA
+let _ = Callback.register "portfolioAddFile" portfolioAddFile
+let _ = Callback.register "portfolio" portfolio
 
 (* CHAPTER 18. Drawing on PDFs *)
 let drawBegin () =
@@ -3223,6 +3676,412 @@ let _ = Callback.register "replaceDictEntry" replaceDictEntry
 let _ = Callback.register "replaceDictEntrySearch" replaceDictEntrySearch
 let _ = Callback.register "getDictEntries" getDictEntries
 let _ = Callback.register "removeClipping" removeClipping
+
+(* Clean-up functions. Those which are private to cpdfcommand.ml are
+   reproduced here. *)
+let in_place name f pdf =
+  try f (lookup_pdf pdf) with e -> handle_error name e; err_unit
+
+let replacing name f pdf =
+  try update_pdf (f (lookup_pdf pdf)) (lookup_pdf pdf) with e -> handle_error name e; err_unit
+
+let remove_dict_entry_everywhere key pdf = Cpdfutil.remove_dict_entry pdf key None
+
+(* Remove, everywhere in the document, dictionary and array entries which are
+   references to the objects whose numbers are in the given hash set. As
+   Cpdfredact.remove_references, which is not exported by the cpdf release we
+   build against. *)
+let remove_references pdf h =
+  let remove_dict_entry = lose (function (_, Pdf.Indirect i) -> Hashtbl.mem h i | _ -> false) in
+  let remove_array_entry = lose (function (Pdf.Indirect i) -> Hashtbl.mem h i | _ -> false) in
+  let rec remove_reference_single_object = function
+  | (Pdf.Dictionary d) -> Pdf.recurse_dict remove_reference_single_object (remove_dict_entry d)
+  | (Pdf.Stream {contents = (Pdf.Dictionary dict, data)}) ->
+      Pdf.Stream {contents = (Pdf.recurse_dict remove_reference_single_object (remove_dict_entry dict), data)}
+  | Pdf.Array a -> Pdf.recurse_array remove_reference_single_object (remove_array_entry a)
+  | x -> x
+  in
+    Pdf.objselfmap remove_reference_single_object pdf
+
+let remove_acroform pdf =
+  ignore (Pdf.remove_chain pdf ["/Root"; "/AcroForm"]);
+  ignore (Pdf.remove_chain pdf ["/Root"; "/NeedsRendering"]);
+  let widgets = ref [] in
+    Pdf.objiter
+      (fun i o -> if Pdf.lookup_direct pdf "/Subtype" o = Some (Pdf.Name "/Widget") then widgets := i :: !widgets)
+      pdf;
+    remove_references pdf (hashset_of_list !widgets);
+    iter (Pdf.removeobj pdf) !widgets
+
+let remove_page_comments pdf =
+  let state = !Pdfops.write_comments in
+    Pdfops.write_comments := false;
+    Fun.protect
+      ~finally:(fun () -> Pdfops.write_comments := state)
+      (fun () -> Cpdftweak.append_page_content "" false false (ilist 1 (Pdfpage.endpage pdf)) pdf)
+
+let sanitize_pdf pdf =
+  let pdf = Cpdfattach.remove_attached_files pdf in
+  let pdf = remove_page_comments pdf in
+  Cpdfjs.remove_javascript pdf;
+  let pdf = Cpdfmetadata.remove_all_metadata pdf in
+  let pdf =
+    fold_left
+      (fun pdf k -> Cpdfmetadata.set_pdf_info (k, Pdf.String "", 0) pdf)
+      pdf
+      ["/Title"; "/Author"; "/Subject"; "/Keywords"; "/Creator"; "/Producer"]
+  in
+  let now = Pdf.String (Cpdfmetadata.expand_date "now") in
+  let pdf = Cpdfmetadata.set_pdf_info ("/CreationDate", now, 0) pdf in
+  let pdf = Cpdfmetadata.set_pdf_info ("/ModDate", now, 0) pdf in
+  Cpdfutil.remove_dict_entry pdf "/Thumb" None;
+  let pdf = Cpdfannot.remove_annotations ~subtypes:[Pdfannot.Link] (ilist 1 (Pdfpage.endpage pdf)) pdf in
+    Cpdfremovetext.remove_all_text ~only_invisible:true (ilist 1 (Pdfpage.endpage pdf)) pdf
+
+let removeJavaScript = in_place "removeJavaScript" Cpdfjs.remove_javascript
+
+let containsJavaScript pdf =
+  try Cpdfjs.contains_javascript (lookup_pdf pdf) with
+    e -> handle_error "containsJavaScript" e; err_bool
+
+let removeArticleThreads = in_place "removeArticleThreads" (remove_dict_entry_everywhere "/Threads")
+let removePagePiece = in_place "removePagePiece" (remove_dict_entry_everywhere "/PieceInfo")
+let removeOutputIntents = in_place "removeOutputIntents" (remove_dict_entry_everywhere "/OutputIntents")
+let removeProcsets = in_place "removeProcsets" (remove_dict_entry_everywhere "/ProcSet")
+let removeThumbnails = in_place "removeThumbnails" (remove_dict_entry_everywhere "/Thumb")
+
+let removeSearchIndex =
+  in_place "removeSearchIndex" (fun pdf -> ignore (Pdf.remove_chain pdf ["/Root"; "/PieceInfo"; "/SearchIndex"]))
+
+let removeWebCapture =
+  in_place "removeWebCapture"
+    (fun pdf -> iter (fun k -> remove_dict_entry_everywhere k pdf) ["/SpiderInfo"; "/IDS"; "/URLS"])
+
+let removeAcroForm = in_place "removeAcroForm" remove_acroform
+let removePageComments = replacing "removePageComments" remove_page_comments
+let sanitize = replacing "sanitize" sanitize_pdf
+
+let removeMarkedContent pdf range =
+  try
+    update_pdf (Cpdftweak.remove_marked_content (lookup_pdf pdf) (Array.to_list (lookup_range range))) (lookup_pdf pdf)
+  with
+    e -> handle_error "removeMarkedContent" e; err_unit
+
+(* Low-level object manipulation. Object specifications are as for cpdf's
+   -obj: an object number, or a chain such as "/Root/Pages". *)
+let getObjJSON pdf objspec =
+  try
+    let pdf = lookup_pdf pdf in
+    let obj = Cpdftweak.find_obj pdf objspec in
+    let json =
+      Cpdfjson.json_of_object
+        ~utf8:true pdf (fun _ -> ()) ~no_stream_data:false ~parse_content:false obj
+    in
+      Pdfio.raw_of_bytes (Pdfio.bytes_of_string (Cpdfyojson.Safe.pretty_to_string json))
+  with
+    e -> handle_error "getObjJSON" e; err_data
+
+let replaceObj pdf objspec json =
+  try
+    Cpdftweak.replace_obj
+      (lookup_pdf pdf) objspec (Cpdfjson.object_of_json (Cpdfyojson.Safe.from_string json))
+  with
+    e -> handle_error "replaceObj" e; err_unit
+
+let removeObj pdf objspec =
+  try Cpdftweak.remove_obj (lookup_pdf pdf) objspec with
+    e -> handle_error "removeObj" e; err_unit
+
+let extractStream pdf objspec decompress =
+  try
+    let pdf = lookup_pdf pdf in
+    let obj = Cpdftweak.find_obj pdf objspec in
+      Pdf.getstream obj;
+      if decompress then Pdfcodec.decode_pdfstream_until_unknown pdf obj;
+      match obj with
+      | Pdf.Stream {contents = (_, Pdf.Got data)} -> Pdfio.raw_of_bytes data
+      | _ -> failwith "not a stream"
+  with
+    e -> handle_error "extractStream" e; err_data
+
+let replaceStream pdf objspec filename =
+  try Cpdftweak.replace_stream (lookup_pdf pdf) objspec filename with
+    e -> handle_error "replaceStream" e; err_unit
+
+let _ = Callback.register "removeJavaScript" removeJavaScript
+let _ = Callback.register "containsJavaScript" containsJavaScript
+let _ = Callback.register "removeArticleThreads" removeArticleThreads
+let _ = Callback.register "removePagePiece" removePagePiece
+let _ = Callback.register "removeOutputIntents" removeOutputIntents
+let _ = Callback.register "removeProcsets" removeProcsets
+let _ = Callback.register "removeThumbnails" removeThumbnails
+let _ = Callback.register "removeSearchIndex" removeSearchIndex
+let _ = Callback.register "removeWebCapture" removeWebCapture
+let _ = Callback.register "removeAcroForm" removeAcroForm
+let _ = Callback.register "removePageComments" removePageComments
+let _ = Callback.register "sanitize" sanitize
+let _ = Callback.register "removeMarkedContent" removeMarkedContent
+let _ = Callback.register "getObjJSON" getObjJSON
+let _ = Callback.register "replaceObj" replaceObj
+let _ = Callback.register "removeObj" removeObj
+let _ = Callback.register "extractStream" extractStream
+let _ = Callback.register "replaceStream" replaceStream
+
+(* CHAPTER 20. Accessibility (PDF/UA) *)
+let json_data json =
+  Pdfio.raw_of_bytes (Pdfio.bytes_of_string (Cpdfyojson.Safe.pretty_to_string json))
+
+let verifyJSON pdf testname =
+  try json_data (Cpdfua.test_matterhorn_json (lookup_pdf pdf) testname) with
+    e -> handle_error "verifyJSON" e; err_data
+
+let markAs pdf subformat =
+  try
+    match subformat_of_int subformat with
+    | Cpdfua.PDFUA1 -> Cpdfua.mark (lookup_pdf pdf)
+    | Cpdfua.PDFUA2 -> Cpdfua.mark2 2024 (lookup_pdf pdf)
+  with
+    e -> handle_error "markAs" e; err_unit
+
+let removeMark = in_place "removeMark" Cpdfua.remove_mark
+
+let extractStructTree pdf =
+  try json_data (Cpdfua.extract_struct_tree (lookup_pdf pdf)) with
+    e -> handle_error "extractStructTree" e; err_data
+
+let replaceStructTree pdf data =
+  try
+    Cpdfua.replace_struct_tree
+      (lookup_pdf pdf)
+      (Cpdfyojson.Safe.from_string (Pdfio.string_of_bytes (Pdfio.bytes_of_raw data)))
+  with
+    e -> handle_error "replaceStructTree" e; err_unit
+
+let removeStructTree = replacing "removeStructTree" Cpdfpage.remove_struct_tree
+let markAsArtifact = replacing "markAsArtifact" Cpdfpage.mark_all_as_artifact
+
+let _ = Callback.register "verifyJSON" verifyJSON
+let _ = Callback.register "markAs" markAs
+let _ = Callback.register "removeMark" removeMark
+let _ = Callback.register "extractStructTree" extractStructTree
+let _ = Callback.register "replaceStructTree" replaceStructTree
+let _ = Callback.register "removeStructTree" removeStructTree
+let _ = Callback.register "markAsArtifact" markAsArtifact
+
+(* CHAPTER 21. Redaction *)
+
+(* Parse a redaction specification such as "remove,touches" or "chop,covers50".
+   As parse_redaction_spec in cpdfcommand.ml. *)
+let parse_redaction_spec s =
+  let bad () = failwith ("bad redaction specification " ^ s) in
+  let before, after = cleavewhile (neq ',') (explode s) in
+  let op =
+    match implode before with
+    | "remove" -> Cpdfredact.Remove
+    | "chop" -> Cpdfredact.Chop
+    | "leave" -> Cpdfredact.Leave
+    | _ -> bad ()
+  in
+  let detection =
+    match implode (if after = [] then [] else tl after) with
+    | "" -> if op = Cpdfredact.Leave then None else Some Cpdfredact.Touching
+    | _ when op = Cpdfredact.Leave -> bad ()
+    | "touches" -> Some Cpdfredact.Touching
+    | "encloses" -> Some Cpdfredact.Enclosing
+    | d when String.length d > 6 && String.sub d 0 6 = "covers" ->
+        begin match int_of_string_opt (String.sub d 6 (String.length d - 6)) with
+        | Some n when n >= 0 && n <= 99 -> Some (Cpdfredact.Covering (float_of_int n))
+        | _ -> bad ()
+        end
+    | _ -> bad ()
+  in
+    (op, detection)
+
+let parse_link_redaction_spec = function
+  | "remove,touches" -> Cpdfredact.LinkRemoveTouching
+  | "remove,page" -> Cpdfredact.LinkRemovePage
+  | "leave" -> Cpdfredact.LinkLeave
+  | s -> failwith ("bad link redaction specification " ^ s)
+
+let parse_structure_redaction_spec = function
+  | "leave" -> Cpdfredact.StructLeave
+  | "remove,innermost" -> Cpdfredact.StructRemoveInnermost
+  | "remove,containing" -> Cpdfredact.StructRemoveContaining
+  | "remove,all" -> Cpdfredact.StructRemoveAll
+  | s -> failwith ("bad structure redaction specification " ^ s)
+
+(* Redaction settings, with cpdf's defaults. *)
+type redaction_settings =
+  {mutable text : Cpdfredact.spec;
+   mutable images : Cpdfredact.spec;
+   mutable inline_images : Cpdfredact.spec;
+   mutable vectors : Cpdfredact.spec;
+   mutable annotations : Cpdfredact.spec;
+   mutable bookmarks : Cpdfredact.link_spec;
+   mutable links : Cpdfredact.link_spec;
+   mutable structure : Cpdfredact.struct_spec;
+   mutable invert : bool;
+   mutable show : bool;
+   mutable color : Cpdfutil.colour;
+   mutable outline : bool;
+   mutable opacity : float;
+   mutable linewidth : float;
+   mutable underneath : bool;
+   mutable apply_appearance : bool;
+   mutable sanitize : bool}
+
+let default_redaction_settings () =
+  {text = (Cpdfredact.Remove, Some (Cpdfredact.Covering 25.));
+   images = (Cpdfredact.Leave, None);
+   inline_images = (Cpdfredact.Leave, None);
+   vectors = (Cpdfredact.Leave, None);
+   annotations = (Cpdfredact.Leave, None);
+   bookmarks = Cpdfredact.LinkLeave;
+   links = Cpdfredact.LinkLeave;
+   structure = Cpdfredact.StructLeave;
+   invert = false;
+   show = true;
+   color = Cpdfutil.RGB (0., 0., 0.);
+   outline = false;
+   opacity = 1.;
+   linewidth = 1.;
+   underneath = false;
+   apply_appearance = false;
+   sanitize = false}
+
+let redaction = ref (default_redaction_settings ())
+
+let redactReset () =
+  try redaction := default_redaction_settings () with
+    e -> handle_error "redactReset" e; err_unit
+
+let redactSetSpecs text images inline_images vectors annotations =
+  try
+    let r = !redaction in
+    let text = parse_redaction_spec text in
+    let images = parse_redaction_spec images in
+    let inline_images = parse_redaction_spec inline_images in
+    let vectors = parse_redaction_spec vectors in
+    let annotations = parse_redaction_spec annotations in
+      r.text <- text;
+      r.images <- images;
+      r.inline_images <- inline_images;
+      r.vectors <- vectors;
+      r.annotations <- annotations
+  with
+    e -> handle_error "redactSetSpecs" e; err_unit
+
+let redactSetLinkSpecs bookmarks links structure =
+  try
+    let r = !redaction in
+    let bookmarks = parse_link_redaction_spec bookmarks in
+    let links = parse_link_redaction_spec links in
+    let structure = parse_structure_redaction_spec structure in
+      r.bookmarks <- bookmarks;
+      r.links <- links;
+      r.structure <- structure
+  with
+    e -> handle_error "redactSetLinkSpecs" e; err_unit
+
+let redactSetAppearance show r g b outline opacity linewidth underneath =
+  try
+    let s = !redaction in
+      s.show <- show;
+      s.color <- Cpdfutil.RGB (r, g, b);
+      s.outline <- outline;
+      s.opacity <- opacity;
+      s.linewidth <- linewidth;
+      s.underneath <- underneath
+  with
+    e -> handle_error "redactSetAppearance" e; err_unit
+
+let redactSetInvert b = (!redaction).invert <- b
+let redactSetApplyAppearance b = (!redaction).apply_appearance <- b
+let redactSetSanitize b = (!redaction).sanitize <- b
+
+let finish_redaction p pdf =
+  update_pdf (if (!redaction).sanitize then sanitize_pdf p else p) (lookup_pdf pdf)
+
+let redactPages pdf range =
+  try
+    let r = !redaction in
+      finish_redaction
+        (Cpdfredact.redact_whole_page
+           ~struct_spec:r.structure ~link_spec:r.links ~bookmark_spec:r.bookmarks
+           (lookup_pdf pdf) (Array.to_list (lookup_range range)))
+        pdf
+  with
+    e -> handle_error "redactPages" e; err_unit
+
+let redactShape pdf range rectangles =
+  try
+    let r = !redaction in
+    let p = lookup_pdf pdf in
+    let paths =
+      map
+        (fun (minx, miny, w, h) -> (minx, miny, minx +. w, miny +. h))
+        (Cpdfcoord.parse_rectangles p rectangles)
+    in
+      finish_redaction
+        (Cpdfredact.redact p
+           ~text_spec:r.text ~image_spec:r.images ~inline_image_spec:r.inline_images
+           ~vector_spec:r.vectors ~annotation_spec:r.annotations
+           ~bookmark_spec:r.bookmarks ~link_spec:r.links ~struct_spec:r.structure
+           ~path_to_jbig2dec:!path_to_jbig2dec ~path_to_convert:!path_to_im
+           ~path_to_jbig2enc:!path_to_jbig2enc
+           ~paths ~invert:r.invert ~show:r.show ~color:r.color ~outline:r.outline
+           ~opacity:r.opacity ~linewidth:r.linewidth ~underneath:r.underneath
+           (Array.to_list (lookup_range range)))
+        pdf
+  with
+    e -> handle_error "redactShape" e; err_unit
+
+let redact_apply ?typ pdf range =
+  let r = !redaction in
+    finish_redaction
+      (Cpdfredact.apply (lookup_pdf pdf)
+         ~appearance:r.apply_appearance
+         ~text_spec:r.text ~image_spec:r.images ~inline_image_spec:r.inline_images
+         ~vector_spec:r.vectors ~annotation_spec:r.annotations
+         ~bookmark_spec:r.bookmarks ~link_spec:r.links ~struct_spec:r.structure
+         ~path_to_jbig2dec:!path_to_jbig2dec ~path_to_convert:!path_to_im
+         ~path_to_jbig2enc:!path_to_jbig2enc
+         ?typ ~invert:r.invert ~show:r.show ~color:r.color ~outline:r.outline
+         ~opacity:r.opacity ~linewidth:r.linewidth ~underneath:r.underneath
+         (Array.to_list (lookup_range range)))
+      pdf
+
+let redactApply pdf range =
+  try redact_apply pdf range with
+    e -> handle_error "redactApply" e; err_unit
+
+let redactApplyType pdf range typ =
+  try redact_apply ~typ pdf range with
+    e -> handle_error "redactApplyType" e; err_unit
+
+let showBoundingBoxes pdf range =
+  try
+    let p = lookup_pdf pdf in
+      update_pdf
+        (Cpdfredact.show_bounding_boxes
+           ~fast:!fast ~paths:(map (fun _ -> None) (ilist 1 (Pdfpage.endpage p))) ~light:false
+           p (Array.to_list (lookup_range range)))
+        p
+  with
+    e -> handle_error "showBoundingBoxes" e; err_unit
+
+let _ = Callback.register "redactReset" redactReset
+let _ = Callback.register "redactSetSpecs" redactSetSpecs
+let _ = Callback.register "redactSetLinkSpecs" redactSetLinkSpecs
+let _ = Callback.register "redactSetAppearance" redactSetAppearance
+let _ = Callback.register "redactSetInvert" redactSetInvert
+let _ = Callback.register "redactSetApplyAppearance" redactSetApplyAppearance
+let _ = Callback.register "redactSetSanitize" redactSetSanitize
+let _ = Callback.register "redactPages" redactPages
+let _ = Callback.register "redactShape" redactShape
+let _ = Callback.register "redactApply" redactApply
+let _ = Callback.register "redactApplyType" redactApplyType
+let _ = Callback.register "showBoundingBoxes" showBoundingBoxes
 
 
 let onexit () =

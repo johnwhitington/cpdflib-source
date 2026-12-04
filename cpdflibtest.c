@@ -2,6 +2,8 @@
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -444,7 +446,7 @@ int main(int argc, char** argv) {
   printf("---cpdf_getBookmarksJSON()\n");
   int marksjson = cpdf_fromFile("cpdflibmanual.pdf", "");
   int markslength;
-  void* marksdata = cpdf_getBookmarksJSON(marksjson, &markslength);
+  void* marksdata = cpdf_getBookmarksJSON(marksjson, false, &markslength);
   printf("Contains %i bytes of data\n", markslength);
   printf("---cpdf_setBookmarksJSON()\n");
   cpdf_setBookmarksJSON(marksjson, marksdata, markslength);
@@ -452,7 +454,7 @@ int main(int argc, char** argv) {
   printf("---cpdf_tableOfContents()\n");
   int tocfile = cpdf_fromFile("cpdflibmanual.pdf", "");
   cpdf_loadFont("A", "testinputs/NotoSans-Black.ttf");
-  cpdf_tableOfContents(tocfile, "A", 12.0, "Table of Contents", false);
+  cpdf_tableOfContents(tocfile, "A", 12.0, "Table of Contents", false, true);
   cpdf_toFile(tocfile, "testoutputs/06toc.pdf", false, false);
   cpdf_deletePdf(tocfile);
   cpdf_deletePdf(marksjson);
@@ -475,21 +477,42 @@ int main(int argc, char** argv) {
                textpos,                /* position */
                1.0,                    /* line spacing */
                1,                      /* starting bates number */
+               0,                      /* bates padding */
                "A",                    /* font */
                20,                     /* font size */
                0.5,                    /* r */
                0.5,                    /* g */
                0.5,                    /* b */
                false,                  /* underneath */
-               false,                  /* relative to crop box */
+               "/CropBox",             /* relative to crop box */
                true,                   /* outline text */
                0.5,                    /* opacity */
                cpdf_leftJustify,       /* justification */
                false,                  /* midline */
                false,                  /* topline */
+               0,                      /* rotation */
+               false,                  /* URL border */
                "",                     /* filename */
-               1.0,                    /* line width */
-               false);                 /* embed fonts */
+               1.0);                   /* line width */
+  prerr();
+  printf("---cpdf_addText() rotated, Bates numbered\n");
+  struct cpdf_position rotpos = {
+      .cpdf_anchor = cpdf_left, .cpdf_coord1 = 30.0, .cpdf_coord2 = 0.0};
+  cpdf_addText(false, textfile, textfile_all, "Page %Bates", rotpos, 1.0, 7, 6,
+               "Helvetica", 14.0, 0.0, 0.0, 1.0, false, "/MediaBox", false, 1.0,
+               cpdf_centreJustify, true, false, 90, false, "", 1.0);
+  prerr();
+  printf("---cpdf_addText() bad rotation\n");
+  cpdf_addText(false, textfile, textfile_all, "x", rotpos, 1.0, 0, 0,
+               "Helvetica", 14.0, 0.0, 0.0, 0.0, false, "/MediaBox", false, 1.0,
+               cpdf_leftJustify, false, false, 45, false, "", 1.0);
+  printf("(expected error) ");
+  prerr();
+  printf("---cpdf_addRectangle()\n");
+  struct cpdf_position rectpos = {
+      .cpdf_anchor = cpdf_bottomLeft, .cpdf_coord1 = 20.0, .cpdf_coord2 = 0.0};
+  cpdf_addRectangle(textfile, textfile_all, 100.0, 50.0, rectpos, 1.0, 0.0, 0.0,
+                    true, 2.0, 0.8, "/CropBox", false);
   prerr();
   printf("---cpdf_addTextSimple()\n");
   cpdf_addTextSimple(textfile, textfile_all, "The text!", textpos,
@@ -515,15 +538,20 @@ int main(int argc, char** argv) {
   struct cpdf_position pos = {
       .cpdf_anchor = cpdf_topLeft, .cpdf_coord1 = 20, .cpdf_coord2 = 20};
   printf("---cpdf_stampExtended()\n");
-  cpdf_stampExtended(stamp, stampee, stamp_range, true, true, pos, true);
+  cpdf_stampExtended(stamp, stampee, stamp_range, true, true, pos, "/CropBox");
   prerr();
   cpdf_toFile(stamp, "testoutputs/08stamp_after.pdf", false, false);
   cpdf_toFile(stampee, "testoutputs/08stampee_after.pdf", false, false);
   int c1 = cpdf_fromFile("logo.pdf", "");
   int c2 = cpdf_fromFile("cpdflibmanual.pdf", "");
   printf("---cpdf_combinePages()\n");
-  int c3 = cpdf_combinePages(c1, c2);
+  int c3 = cpdf_combinePages(c1, c2, false, false);
+  prerr();
   cpdf_toFile(c3, "testoutputs/08c3after.pdf", false, false);
+  int c4 = cpdf_combinePages(c2, c1, true, true);
+  prerr();
+  cpdf_toFile(c4, "testoutputs/08c4underneath.pdf", false, false);
+  cpdf_deletePdf(c4);
   cpdf_deletePdf(stamp);
   cpdf_deletePdf(stampee);
   cpdf_deletePdf(c1);
@@ -637,11 +665,34 @@ int main(int argc, char** argv) {
   int annot = cpdf_fromFile("cpdflibmanual.pdf", "");
   int annotlength;
   printf("---cpdf_annotationsJSON()\n");
-  void* data = cpdf_annotationsJSON(annot, &annotlength);
+  int annot_all = cpdf_all(annot);
+  void* data = cpdf_annotationsJSON(annot, annot_all, "", "", &annotlength);
+  prerr();
+  printf("---cpdf_annotationsJSON() links only\n");
+  int annot_p1 = cpdf_range(1, 1);
+  cpdf_addRedactionAnnotation(annot, annot_p1, 10.0, 10.0, 50.0, 50.0, "",
+                              "Helvetica", 10.0);
+  cpdf_deleteRange(annot_p1);
+  free(data);
+  data = cpdf_annotationsJSON(annot, annot_all, "", "", &annotlength);
+  int linklength;
+  void* linkdata =
+      cpdf_annotationsJSON(annot, annot_all, "/Link", "", &linklength);
+  prerr();
+  int nonlinklength;
+  void* nonlinkdata =
+      cpdf_annotationsJSON(annot, annot_all, "", "/Link", &nonlinklength);
+  prerr();
+  printf("all > links only > non-links > empty: %i\n",
+         annotlength > linklength && linklength > nonlinklength &&
+             nonlinklength > 10);
+  free(linkdata);
+  free(nonlinkdata);
+  cpdf_deleteRange(annot_all);
   printf("Contains %i bytes of data\n", annotlength);
   printf("---cpdf_removeAnnotations()\n");
   int r_annot = cpdf_range(1, 1);
-  cpdf_removeAnnotations(annot, r_annot);
+  cpdf_removeAnnotations(annot, r_annot, "", "");
   printf("---cpdf_setAnnotationsJSON()\n");
   cpdf_setAnnotationsJSON(annot, data, annotlength);
   cpdf_deletePdf(annot);
@@ -998,7 +1049,7 @@ int main(int argc, char** argv) {
   printf("***** CHAPTER 13. Images\n");
   printf("---cpdf: get images\n");
   int images2 = cpdf_fromFile("testinputs/image.pdf", "");
-  int n2 = cpdf_startGetImages(images2);
+  int n2 = cpdf_startGetImages(images2, true);
   prerr();
   for (int x = 0; x < n2; x++) {
     int objnum = cpdf_getImageObjNum(x);
@@ -1018,7 +1069,7 @@ int main(int argc, char** argv) {
   prerr();
   printf("---cpdf: get image resolution\n");
   int images = cpdf_fromFile("testinputs/image.pdf", "");
-  int n = cpdf_startGetImageResolution(images, 500000.);
+  int n = cpdf_startGetImageResolution(images, 500000., true);
   prerr();
   for (int x = 0; x < n; x++) {
     int page = cpdf_getImageResolutionPageNumber(x);
@@ -1036,11 +1087,11 @@ int main(int argc, char** argv) {
   prerr();
   printf("---cpdf_imageResolutionJSON()\n");
   int irlength;
-  void* irdata = cpdf_imageResolutionJSON(images, &irlength, 300.);
+  void* irdata = cpdf_imageResolutionJSON(images, &irlength, 300., true);
   printf("Contains %i bytes of data\n", irlength);
   prerr();
   printf("---cpdf_imagesJSON()\n");
-  void* irdata2 = cpdf_imagesJSON(images, &irlength);
+  void* irdata2 = cpdf_imagesJSON(images, true, &irlength);
   printf("Contains %i bytes of data\n", irlength);
   cpdf_deletePdf(images);
   cpdf_deletePdf(images2);
@@ -1141,19 +1192,21 @@ int main(int argc, char** argv) {
   prerr();
   cpdf_toFile(blanksized, "testoutputs/17blanka4.pdf", false, false);
   printf("---cpdf_textToPDF()\n");
-  int ttpdf = cpdf_textToPDF(500.0, 600.0, "A", 8.0, "cpdflibtest.c");
+  int ttpdf = cpdf_textToPDF(500.0, 600.0, "A", 8.0, 0.0, 0.0, 0.5, 72.0,
+                             "cpdflibtest.c");
   cpdf_toFile(ttpdf, "testoutputs/17ttpdf.pdf", false, false);
   printf("---cpdf_textToPDFMemory()\n");
   char* str = "Hello, World!";
-  int ttpdf2 = cpdf_textToPDFMemory(500.0, 600.0, "A", 8.0, (void*)str, 13);
+  int ttpdf2 = cpdf_textToPDFMemory(500.0, 600.0, "A", 8.0, 0.0, 0.0, 0.0, -1.0,
+                                    (void*)str, 13);
   cpdf_toFile(ttpdf2, "testoutputs/17ttpdf2.pdf", false, false);
   printf("---cpdf_textToPDFPaper()\n");
-  int ttpdfpaper =
-      cpdf_textToPDFPaper(cpdf_a4portrait, "A", 10.0, "cpdflibtest.c");
+  int ttpdfpaper = cpdf_textToPDFPaper(cpdf_a4portrait, "A", 10.0, 0.0, 0.0,
+                                       0.0, -1.0, "cpdflibtest.c");
   cpdf_toFile(ttpdfpaper, "testoutputs/17ttpdfpaper.pdf", false, false);
   printf("---cpdf_textToPDFPaperMemory()\n");
-  int ttpdfpaper2 =
-      cpdf_textToPDFPaperMemory(cpdf_a4portrait, "A", 10.0, (void*)str, 13);
+  int ttpdfpaper2 = cpdf_textToPDFPaperMemory(cpdf_a4portrait, "A", 10.0, 1.0,
+                                              0.0, 0.0, 36.0, (void*)str, 13);
   cpdf_toFile(ttpdfpaper2, "testoutputs/17ttpdfpaper2.pdf", false, false);
   printf("---cpdf_fromPNG()\n");
   int png = cpdf_fromPNG("testinputs/png.png");
@@ -1618,6 +1671,479 @@ int main(int argc, char** argv) {
   cpdf_deletePdf(misc16);
   cpdf_deletePdf(misclogo);
   cpdf_deleteRange(misc_r);
+
+  /* Functions added for cpdf 2.8 - 2.9.3, by chapter */
+  printf("***** NEW FUNCTIONS (cpdf 2.8 - 2.9.3)\n");
+
+  /* CHAPTER 1. Basics */
+  printf("---cpdf_numberRevisions()\n");
+  printf("revisions = %i\n", cpdf_numberRevisions("cpdflibmanual.pdf"));
+  prerr();
+  printf("---cpdf_fromFileRevision()\n");
+  int rev = cpdf_fromFileRevision("cpdflibmanual.pdf", "", 1);
+  prerr();
+  printf("pages = %i\n", cpdf_pages(rev));
+  cpdf_deletePdf(rev);
+  printf("---cpdf_setToolPath()\n");
+  cpdf_setToolPath("gs", "gs");
+  prerr();
+  cpdf_setToolPath("magick", "magick");
+  prerr();
+  cpdf_setToolPath("nosuchtool", "x");
+  printf("(expected error) ");
+  prerr();
+
+  printf("---cpdf_toMemoryExt()\n");
+  int n1 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  int memlen;
+  void* mem = cpdf_toMemoryExt(n1, false, false, true, true, true, &memlen);
+  prerr();
+  printf("---cpdf_pagesFastMemory()\n");
+  printf("pages = %i\n", cpdf_pagesFastMemory("", mem, memlen));
+  prerr();
+  free(mem);
+  int perms[] = {cpdf_noEdit, cpdf_noCopy};
+  printf("---cpdf_toMemoryEncrypted()\n");
+  cpdf_deletePdf(n1);
+  n1 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  mem = cpdf_toMemoryEncrypted(n1, cpdf_aes256bitisotrue, perms, 2, "owner",
+                               "user", false, false, &memlen);
+  prerr();
+  int fromenc = cpdf_fromMemory(mem, memlen, "user");
+  prerr();
+  printf("encrypted in memory, read back with user password: %i pages\n",
+         cpdf_pagesFastMemory("user", mem, memlen));
+  cpdf_deletePdf(fromenc);
+  free(mem);
+  printf("---cpdf_toMemoryEncryptedExt()\n");
+  int n1b = cpdf_fromFile("cpdflibmanual.pdf", "");
+  mem = cpdf_toMemoryEncryptedExt(n1b, cpdf_aes128bittrue, perms, 2, "owner",
+                                  "", false, false, true, true, true, &memlen);
+  prerr();
+  printf("encrypted length > 0: %i\n", memlen > 0);
+  free(mem);
+  cpdf_deletePdf(n1);
+  cpdf_deletePdf(n1b);
+
+  /* CHAPTER 0. Preliminaries */
+  printf("---cpdf_setProcessStructTrees()\n");
+  cpdf_setProcessStructTrees(true);
+  prerr();
+  int uastamp = cpdf_blankDocumentPDFUA(cpdf_PDFUA2, "Stamped PDF/UA-2",
+                                        cpdf_a4portrait, 1);
+  int uastamp_r = cpdf_all(uastamp);
+  struct cpdf_position uapos = {
+      .cpdf_anchor = cpdf_top, .cpdf_coord1 = 50.0, .cpdf_coord2 = 0.0};
+  cpdf_addTextSimple(uastamp, uastamp_r, "Added with struct tree processing",
+                     uapos, "Helvetica", 20.0);
+  prerr();
+  cpdf_toFile(uastamp, "testoutputs/00processstructtrees.pdf", false, false);
+  cpdf_setProcessStructTrees(false);
+  cpdf_deletePdf(uastamp);
+  cpdf_deleteRange(uastamp_r);
+
+  /* CHAPTER 6. Bookmarks */
+  printf("---cpdf_getBookmarksJSON() preserving actions\n");
+  int n6 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  int n6len;
+  void* n6data = cpdf_getBookmarksJSON(n6, true, &n6len);
+  prerr();
+  cpdf_setBookmarksJSON(n6, n6data, n6len);
+  prerr();
+  cpdf_toFile(n6, "testoutputs/06bookmarksjsonactions.pdf", false, false);
+  free(n6data);
+  cpdf_deletePdf(n6);
+
+  /* CHAPTER 3. Pages */
+  int n3 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  int n3r = cpdf_all(n3);
+  printf("---cpdf_centerToFit()\n");
+  cpdf_centerToFit(n3, n3r, 800.0, 900.0);
+  prerr();
+  cpdf_toFile(n3, "testoutputs/03centertofit.pdf", false, false);
+  printf("---cpdf_centerToFitPaper()\n");
+  cpdf_centerToFitPaper(n3, n3r, cpdf_a3portrait);
+  prerr();
+  cpdf_toFile(n3, "testoutputs/03centertofitpaper.pdf", false, false);
+  printf("---cpdf_stretch()\n");
+  cpdf_stretch(n3, n3r, 300.0, 600.0);
+  prerr();
+  cpdf_toFile(n3, "testoutputs/03stretch.pdf", false, false);
+  cpdf_deletePdf(n3);
+  cpdf_deleteRange(n3r);
+
+  /* CHAPTER 7. Presentations */
+  printf("---cpdf_presentation()\n");
+  int n7 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  int n7r = cpdf_range(1, 5);
+  cpdf_presentation(n7, n7r, "Split", 10.0, true, true, 0, 1.0);
+  prerr();
+  cpdf_toFile(n7, "testoutputs/07presentation.pdf", false, false);
+  cpdf_deletePdf(n7);
+  cpdf_deleteRange(n7r);
+
+  /* CHAPTER 10. Annotations */
+  int n10 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  int n10b = cpdf_fromFile("cpdflibmanual.pdf", "");
+  int n10r = cpdf_all(n10);
+  int n10one = cpdf_range(1, 1);
+  printf("---cpdf_flattenAnnotations()\n");
+  cpdf_flattenAnnotations(n10, n10r, "", "/Link");
+  prerr();
+  cpdf_toFile(n10, "testoutputs/10flattened.pdf", false, false);
+  printf("---cpdf_copyAnnotations()\n");
+  cpdf_removeAnnotations(n10b, n10r, "", "");
+  cpdf_copyAnnotations(n10, n10b, n10r);
+  prerr();
+  cpdf_toFile(n10b, "testoutputs/10copyannotations.pdf", false, false);
+  printf("---cpdf_addRedactionAnnotation()\n");
+  int n10c = cpdf_fromFile("cpdflibmanual.pdf", "");
+  cpdf_addRedactionAnnotation(n10c, n10one, 100.0, 100.0, 300.0, 200.0,
+                              "REDACTED", "Helvetica", 14.0);
+  prerr();
+  printf("annotations on page 1 = %i\n", cpdf_numAnnots(n10c, 1));
+  cpdf_toFile(n10c, "testoutputs/10redactionannotation.pdf", false, false);
+  cpdf_deletePdf(n10);
+  cpdf_deletePdf(n10b);
+  cpdf_deletePdf(n10c);
+  cpdf_deleteRange(n10r);
+  cpdf_deleteRange(n10one);
+
+  /* CHAPTER 11. Document Information and Metadata */
+  int n11 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  printf("---cpdf_setLanguage()\n");
+  cpdf_setLanguage(n11, "en-GB");
+  prerr();
+  printf("---cpdf_getLanguage()\n");
+  printf("language = %s\n", cpdf_getLanguage(n11));
+  prerr();
+  printf("---cpdf_removeAllMetadata()\n");
+  cpdf_removeAllMetadata(n11);
+  prerr();
+  cpdf_toFile(n11, "testoutputs/11removeallmetadata.pdf", false, false);
+  printf("---cpdf_addPageLabelsJSON()\n");
+  char pljson[] =
+      "[{\"labelstyle\": \"UppercaseRoman\", \"labelprefix\": \"Intro-\", "
+      "\"startpage\": 1, \"startvalue\": 1}, "
+      "{\"labelstyle\": \"DecimalArabic\", \"labelprefix\": null, "
+      "\"startpage\": 3, \"startvalue\": 1}]";
+  cpdf_removePageLabels(n11);
+  cpdf_addPageLabelsJSON(n11, pljson, strlen(pljson));
+  prerr();
+  printf("label for page 2 = %s\n", cpdf_getPageLabelStringForPage(n11, 2));
+  cpdf_toFile(n11, "testoutputs/11pagelabelsjson.pdf", false, false);
+  printf("---cpdf_signatureInfoJSON()\n");
+  int siglen;
+  void* sigdata = cpdf_signatureInfoJSON(n11, &siglen);
+  prerr();
+  printf("signature info: %.*s\n", siglen, (char*)sigdata);
+  free(sigdata);
+  cpdf_deletePdf(n11);
+
+  /* CHAPTER 12. File Attachments */
+  int n12 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  printf("---cpdf_attachFileExtended()\n");
+  cpdf_attachFileExtended("testinputs/OFL.txt", n12, 0, "Supplement",
+                          "The font licence");
+  prerr();
+  cpdf_attachFileExtended("testinputs/png.png", n12, 1, "", "");
+  prerr();
+  cpdf_toFile(n12, "testoutputs/12attachextended.pdf", false, false);
+  cpdf_startGetAttachments(n12);
+  int n12n = cpdf_numberGetAttachments();
+  for (int x = 0; x < n12n; x++) {
+    printf("---cpdf_getAttachmentDescription()\n");
+    char* desc = cpdf_getAttachmentDescription(x);
+    prerr();
+    printf("---cpdf_getAttachmentRelationship()\n");
+    char* rel = cpdf_getAttachmentRelationship(x);
+    prerr();
+    printf("attachment %s, page %i, description '%s', relationship '%s'\n",
+           cpdf_getAttachmentName(x), cpdf_getAttachmentPage(x), desc, rel);
+  }
+  cpdf_endGetAttachments();
+  cpdf_deletePdf(n12);
+
+  /* CHAPTER 13. Images */
+  int n13 = cpdf_fromFile("testinputs/image.pdf", "");
+  int n13r = cpdf_all(n13);
+  printf("---cpdf_extractImages()\n");
+  cpdf_extractImages(n13, n13r, "testoutputs/13extracted%%%", false, true);
+  prerr();
+  cpdf_extractImages(n13, n13r, "testoutputs/13extractedmerged%%%", true,
+                     false);
+  prerr();
+  printf("---cpdf_extractSingleImage()\n");
+  cpdf_extractSingleImage(n13, 5, "testoutputs/13extractedsingle", false);
+  prerr();
+  printf("---cpdf_processImages()\n");
+  cpdf_processImages(n13, n13r, 100.0, 50.0, 101.0, "None", 0.0, 101.0, 100.0,
+                     0.0, false);
+  prerr();
+  cpdf_toFile(n13, "testoutputs/13processimages.pdf", false, false);
+  cpdf_deletePdf(n13);
+  cpdf_deleteRange(n13r);
+  int n13b = cpdf_fromFile("hello.pdf", "");
+  int n13br = cpdf_all(n13b);
+  printf("---cpdf_rasterize()\n");
+  cpdf_rasterize(n13b, n13br, "png16m", 72.0);
+  prerr();
+  cpdf_toFile(n13b, "testoutputs/13rasterize.pdf", false, false);
+  printf("---cpdf_outputImages()\n");
+  int n13c = cpdf_fromFile("hello.pdf", "");
+  cpdf_outputImages(n13c, n13br, "testoutputs/13outputimage%%%.png", "png16m",
+                    72.0);
+  prerr();
+  cpdf_deletePdf(n13b);
+  cpdf_deletePdf(n13c);
+  cpdf_deleteRange(n13br);
+
+  /* CHAPTER 15. PDF and JSON */
+  printf("---cpdf_pageContentJSON()\n");
+  int n15 = cpdf_fromFile("hello.pdf", "");
+  int n15r = cpdf_all(n15);
+  int pcjlen;
+  void* pcjdata = cpdf_pageContentJSON(n15, n15r, &pcjlen);
+  prerr();
+  printf("page content JSON length > 0: %i\n", pcjlen > 0);
+  free(pcjdata);
+  cpdf_deletePdf(n15);
+  cpdf_deleteRange(n15r);
+
+  /* CHAPTER 16. Optional Content Groups */
+  int n16 = cpdf_fromFile("testinputs/has_ocgs.pdf", "");
+  printf("---cpdf_OCGReplace()\n");
+  cpdf_OCGReplace(n16, "testinputs/ocgs.json");
+  prerr();
+  int n16n = cpdf_startGetOCGList(n16);
+  for (int x = 0; x < n16n; x++) printf("OCG: %s\n", cpdf_OCGListEntry(x));
+  cpdf_endGetOCGList();
+  cpdf_toFile(n16, "testoutputs/16ocgreplace.pdf", false, false);
+  printf("---cpdf_OCGRemove()\n");
+  cpdf_OCGRemove(n16);
+  prerr();
+  printf("OCGs after removal = %i\n", cpdf_startGetOCGList(n16));
+  cpdf_endGetOCGList();
+  cpdf_toFile(n16, "testoutputs/16ocgremove.pdf", false, false);
+  cpdf_deletePdf(n16);
+
+  /* CHAPTER 17. Creating New PDFs */
+  printf("---cpdf_blankDocumentPDFUA()\n");
+  int ua1 = cpdf_blankDocumentPDFUA(cpdf_PDFUA1, "PDF/UA-1 Document",
+                                    cpdf_a4portrait, 2);
+  prerr();
+  cpdf_toFile(ua1, "testoutputs/17pdfua1.pdf", false, false);
+  int ua2 = cpdf_blankDocumentPDFUA(cpdf_PDFUA2, "PDF/UA-2 Document",
+                                    cpdf_usletterportrait, 1);
+  prerr();
+  cpdf_toFile(ua2, "testoutputs/17pdfua2.pdf", false, false);
+  printf("---cpdf_portfolioAddFile()\n");
+  cpdf_portfolioAddFile("hello.pdf", "Source", "A hello world PDF");
+  prerr();
+  cpdf_portfolioAddFile("testinputs/png.png", "", "");
+  prerr();
+  printf("---cpdf_portfolio()\n");
+  int n17 = cpdf_fromFile("logo.pdf", "");
+  cpdf_portfolio(n17);
+  prerr();
+  cpdf_toFile(n17, "testoutputs/17portfolio.pdf", false, false);
+  cpdf_deletePdf(n17);
+
+  /* CHAPTER 19. Miscellaneous */
+  int n19 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  int n19r = cpdf_all(n19);
+  printf("---cpdf_containsJavaScript()\n");
+  printf("contains JavaScript = %i\n", cpdf_containsJavaScript(n19));
+  prerr();
+  printf("---cpdf_removeJavaScript()\n");
+  cpdf_removeJavaScript(n19);
+  prerr();
+  printf("---cpdf_removeArticleThreads()\n");
+  cpdf_removeArticleThreads(n19);
+  prerr();
+  printf("---cpdf_removePagePiece()\n");
+  cpdf_removePagePiece(n19);
+  prerr();
+  printf("---cpdf_removeSearchIndex()\n");
+  cpdf_removeSearchIndex(n19);
+  prerr();
+  printf("---cpdf_removeOutputIntents()\n");
+  cpdf_removeOutputIntents(n19);
+  prerr();
+  printf("---cpdf_removeWebCapture()\n");
+  cpdf_removeWebCapture(n19);
+  prerr();
+  printf("---cpdf_removeProcsets()\n");
+  cpdf_removeProcsets(n19);
+  prerr();
+  printf("---cpdf_removeAcroForm()\n");
+  cpdf_removeAcroForm(n19);
+  prerr();
+  printf("---cpdf_removeThumbnails()\n");
+  cpdf_removeThumbnails(n19);
+  prerr();
+  printf("---cpdf_removePageComments()\n");
+  cpdf_removePageComments(n19);
+  prerr();
+  printf("---cpdf_removeMarkedContent()\n");
+  cpdf_removeMarkedContent(n19, n19r);
+  prerr();
+  cpdf_toFile(n19, "testoutputs/19removals.pdf", false, false);
+  printf("---cpdf_sanitize()\n");
+  int n19b = cpdf_fromFile("testinputs/has_attachments.pdf", "");
+  cpdf_sanitize(n19b);
+  prerr();
+  cpdf_startGetAttachments(n19b);
+  printf("attachments after sanitize = %i\n", cpdf_numberGetAttachments());
+  cpdf_endGetAttachments();
+  cpdf_toFile(n19b, "testoutputs/19sanitize.pdf", false, false);
+  cpdf_deletePdf(n19b);
+  printf("---cpdf_getObjJSON()\n");
+  int objlen;
+  void* objdata = cpdf_getObjJSON(n19, "/Root/PageMode", &objlen);
+  prerr();
+  printf("/Root/PageMode = %.*s\n", objlen, (char*)objdata);
+  free(objdata);
+  printf("---cpdf_replaceObj()\n");
+  cpdf_replaceObj(n19, "/Root/PageMode", "{\"N\": \"/UseThumbs\"}");
+  prerr();
+  objdata = cpdf_getObjJSON(n19, "/Root/PageMode", &objlen);
+  printf("/Root/PageMode = %.*s\n", objlen, (char*)objdata);
+  free(objdata);
+  printf("---cpdf_extractStream()\n");
+  int n19s = cpdf_fromFile("cpdflibmanual.pdf", "");
+  int streamlen;
+  void* streamdata = cpdf_extractStream(n19s, "P1/Contents", true, &streamlen);
+  prerr();
+  printf("decompressed page 1 content length > 0: %i\n", streamlen > 0);
+  FILE* sf = fopen("testoutputs/19stream.txt", "wb");
+  fwrite(streamdata, 1, streamlen, sf);
+  fclose(sf);
+  free(streamdata);
+  printf("---cpdf_replaceStream()\n");
+  cpdf_replaceStream(n19s, "P1/Contents", "testoutputs/19stream.txt");
+  prerr();
+  cpdf_toFile(n19s, "testoutputs/19replacestream.pdf", false, false);
+  cpdf_deletePdf(n19s);
+  printf("---cpdf_removeObj()\n");
+  int n19c = cpdf_fromFile("hello.pdf", "");
+  cpdf_removeObj(n19c, "1");
+  prerr();
+  cpdf_deletePdf(n19c);
+  cpdf_deletePdf(n19);
+  cpdf_deleteRange(n19r);
+
+  /* CHAPTER 20. Accessibility (PDF/UA) */
+  printf("***** CHAPTER 20. Accessibility (PDF/UA)\n");
+  printf("---cpdf_verifyJSON()\n");
+  int verlen;
+  void* verdata = cpdf_verifyJSON(ua1, "", &verlen);
+  prerr();
+  printf("PDF/UA-1 verification of blank PDF/UA-1 document: %.*s\n", verlen,
+         (char*)verdata);
+  free(verdata);
+  int n20 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  verdata = cpdf_verifyJSON(n20, "", &verlen);
+  prerr();
+  printf("PDF/UA-1 verification of manual has failures: %i\n", verlen > 5);
+  free(verdata);
+  printf("---cpdf_markAs()\n");
+  cpdf_markAs(n20, cpdf_PDFUA1);
+  prerr();
+  cpdf_toFile(n20, "testoutputs/20markas.pdf", false, false);
+  printf("---cpdf_removeMark()\n");
+  cpdf_removeMark(n20);
+  prerr();
+  cpdf_toFile(n20, "testoutputs/20removemark.pdf", false, false);
+  printf("---cpdf_extractStructTree()\n");
+  int stlen;
+  void* stdata = cpdf_extractStructTree(ua1, &stlen);
+  prerr();
+  printf("structure tree JSON length > 0: %i\n", stlen > 0);
+  printf("---cpdf_replaceStructTree()\n");
+  cpdf_replaceStructTree(ua1, stdata, stlen);
+  prerr();
+  free(stdata);
+  cpdf_toFile(ua1, "testoutputs/20replacestructtree.pdf", false, false);
+  printf("---cpdf_removeStructTree()\n");
+  cpdf_removeStructTree(ua2);
+  prerr();
+  cpdf_toFile(ua2, "testoutputs/20removestructtree.pdf", false, false);
+  printf("---cpdf_markAsArtifact()\n");
+  cpdf_markAsArtifact(n20);
+  prerr();
+  cpdf_toFile(n20, "testoutputs/20markasartifact.pdf", false, false);
+  cpdf_deletePdf(n20);
+  cpdf_deletePdf(ua1);
+  cpdf_deletePdf(ua2);
+
+  /* CHAPTER 21. Redaction */
+  printf("***** CHAPTER 21. Redaction\n");
+  int n21 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  int n21one = cpdf_range(1, 1);
+  int n21two = cpdf_range(2, 2);
+  int n21all = cpdf_all(n21);
+  printf("---cpdf_redactReset()\n");
+  cpdf_redactReset();
+  prerr();
+  printf("---cpdf_redactSetSpecs()\n");
+  cpdf_redactSetSpecs("remove,touches", "remove", "remove", "chop", "remove");
+  prerr();
+  cpdf_redactSetSpecs("bad", "leave", "leave", "leave", "leave");
+  printf("(expected error) ");
+  prerr();
+  printf("---cpdf_redactSetLinkSpecs()\n");
+  cpdf_redactSetLinkSpecs("remove,touches", "remove,touches", "leave");
+  prerr();
+  printf("---cpdf_redactSetAppearance()\n");
+  cpdf_redactSetAppearance(true, 1.0, 0.0, 0.0, false, 1.0, 1.0, false);
+  prerr();
+  printf("---cpdf_redactSetInvert()\n");
+  cpdf_redactSetInvert(false);
+  prerr();
+  printf("---cpdf_redactShape()\n");
+  cpdf_redactShape(n21, n21one, "50 400 500 200");
+  prerr();
+  cpdf_toFile(n21, "testoutputs/21redactshape.pdf", false, false);
+  printf("---cpdf_redactPages()\n");
+  cpdf_redactPages(n21, n21two);
+  prerr();
+  cpdf_toFile(n21, "testoutputs/21redactpages.pdf", false, false);
+  printf("---cpdf_redactSetApplyAppearance()\n");
+  cpdf_redactSetApplyAppearance(true);
+  prerr();
+  printf("---cpdf_redactApply()\n");
+  int n21b = cpdf_fromFile("cpdflibmanual.pdf", "");
+  cpdf_addRedactionAnnotation(n21b, n21one, 100.0, 100.0, 400.0, 300.0,
+                              "REDACTED", "Helvetica", 14.0);
+  cpdf_redactApply(n21b, n21one);
+  prerr();
+  printf("annotations on page 1 after apply = %i\n", cpdf_numAnnots(n21b, 1));
+  cpdf_toFile(n21b, "testoutputs/21redactapply.pdf", false, false);
+  printf("---cpdf_redactApplyType()\n");
+  cpdf_redactApplyType(n21b, n21all, "Link");
+  prerr();
+  cpdf_toFile(n21b, "testoutputs/21redactapplytype.pdf", false, false);
+  printf("---cpdf_redactSetSanitize()\n");
+  cpdf_redactSetSanitize(true);
+  prerr();
+  int n21c = cpdf_fromFile("testinputs/has_attachments.pdf", "");
+  cpdf_redactPages(n21c, n21one);
+  prerr();
+  cpdf_toFile(n21c, "testoutputs/21redactsanitize.pdf", false, false);
+  cpdf_redactReset();
+  printf("---cpdf_showBoundingBoxes()\n");
+  int n21d = cpdf_fromFile("cpdflibmanual.pdf", "");
+  cpdf_showBoundingBoxes(n21d, n21one);
+  prerr();
+  cpdf_toFile(n21d, "testoutputs/21showboundingboxes.pdf", false, false);
+  cpdf_deletePdf(n21);
+  cpdf_deletePdf(n21b);
+  cpdf_deletePdf(n21c);
+  cpdf_deletePdf(n21d);
+  cpdf_deleteRange(n21one);
+  cpdf_deleteRange(n21two);
+  cpdf_deleteRange(n21all);
   /*cpdf_onExit();*/
   return 0;
 }

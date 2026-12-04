@@ -3,6 +3,8 @@
 #include <caml/callback.h>
 #include <caml/memory.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 enum cpdf_papersize {
   cpdf_a0portrait,
@@ -69,8 +71,8 @@ struct cpdf_position {
 
 enum cpdf_justification {
   cpdf_leftJustify,
-  cpdf_CentreJustify,
-  cpdf_RightJustify
+  cpdf_centreJustify,
+  cpdf_rightJustify
 };
 
 enum cpdf_pageLabelStyle {
@@ -557,6 +559,96 @@ void cpdf_toFileExt(int pdf, char* filename, int linearize, int make_id,
   CAMLreturn0;
 }
 
+/* Copy a bigarray result to newly-allocated C memory, filling in its length. */
+static void* copy_bytestream(value bytestream, int* retlen, const char* name) {
+  int size = Caml_ba_array_val(bytestream)->dim[0];
+  char* memory = calloc(size, sizeof(char));
+  if (memory == NULL && size > 0) fprintf(stderr, "%s: failed", name);
+  if (size > 0) memcpy(memory, Caml_ba_data_val(bytestream), size);
+  *retlen = size;
+  return memory;
+}
+
+void* cpdf_toMemoryExt(int pdf, int linearize, int make_id, int preserve_objstm,
+                       int generate_objstm, int compress_objstm, int* retlen) {
+  CAMLparam0();
+  CAMLlocal2(fn, bytestream);
+  CAMLlocalN(args, 6);
+  args[0] = Val_int(pdf);
+  args[1] = Val_bool(linearize);
+  args[2] = Val_bool(make_id);
+  args[3] = Val_bool(preserve_objstm);
+  args[4] = Val_bool(generate_objstm);
+  args[5] = Val_bool(compress_objstm);
+  fn = *caml_named_value("toFileMemoryExt");
+  bytestream = caml_callbackN(fn, 6, args);
+  updateLastError();
+  CAMLreturnT(void*, copy_bytestream(bytestream, retlen, "toMemoryExt"));
+}
+
+static value permissions_of_array(int* ps, int len) {
+  CAMLparam0();
+  CAMLlocal1(permissions);
+  permissions = caml_alloc(len, 0);
+  for (int x = 0; x < len; x++) Store_field(permissions, x, Val_int(ps[x]));
+  CAMLreturn(permissions);
+}
+
+void* cpdf_toMemoryEncrypted(int pdf, int e, int* ps, int len, char* owner,
+                             char* user, int linearize, int makeid,
+                             int* retlen) {
+  CAMLparam0();
+  CAMLlocal2(fn, bytestream);
+  CAMLlocalN(args, 7);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(e);
+  args[2] = permissions_of_array(ps, len);
+  args[3] = caml_copy_string(owner);
+  args[4] = caml_copy_string(user);
+  args[5] = Val_bool(linearize);
+  args[6] = Val_bool(makeid);
+  fn = *caml_named_value("toFileMemoryEncrypted");
+  bytestream = caml_callbackN(fn, 7, args);
+  updateLastError();
+  CAMLreturnT(void*, copy_bytestream(bytestream, retlen, "toMemoryEncrypted"));
+}
+
+void* cpdf_toMemoryEncryptedExt(int pdf, int e, int* ps, int len, char* owner,
+                                char* user, int linearize, int makeid,
+                                int preserve_objstm, int generate_objstm,
+                                int compress_objstm, int* retlen) {
+  CAMLparam0();
+  CAMLlocal2(fn, bytestream);
+  CAMLlocalN(args, 10);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(e);
+  args[2] = permissions_of_array(ps, len);
+  args[3] = caml_copy_string(owner);
+  args[4] = caml_copy_string(user);
+  args[5] = Val_bool(linearize);
+  args[6] = Val_bool(makeid);
+  args[7] = Val_bool(preserve_objstm);
+  args[8] = Val_bool(generate_objstm);
+  args[9] = Val_bool(compress_objstm);
+  fn = *caml_named_value("toFileMemoryEncryptedExt");
+  bytestream = caml_callbackN(fn, 10, args);
+  updateLastError();
+  CAMLreturnT(void*,
+              copy_bytestream(bytestream, retlen, "toMemoryEncryptedExt"));
+}
+
+int cpdf_pagesFastMemory(char* password, void* data, int len) {
+  CAMLparam0();
+  CAMLlocal4(fn, password_v, bytestream, result_v);
+  password_v = caml_copy_string(password);
+  bytestream =
+      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+  fn = *caml_named_value("pagesFastMemory");
+  result_v = caml_callback2(fn, password_v, bytestream);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+
 void* cpdf_toMemory(int pdf, int linearize, int make_id, int* retlen) {
   CAMLparam0();
   CAMLlocal5(fn, bytestream, pdf_v, linearize_v, make_id_v);
@@ -686,6 +778,37 @@ int cpdf_encryptionKind(int pdf) {
   out_v = caml_callback(fn, in_v);
   updateLastError();
   CAMLreturnT(int, Int_val(out_v));
+}
+
+int cpdf_numberRevisions(char* str) {
+  CAMLparam0();
+  CAMLlocal3(fn, instr, out);
+  fn = *caml_named_value("numberRevisions");
+  instr = caml_copy_string(str);
+  out = caml_callback(fn, instr);
+  updateLastError();
+  CAMLreturnT(int, Int_val(out));
+}
+int cpdf_fromFileRevision(char* one, char* two, int three) {
+  CAMLparam0();
+  CAMLlocal5(fn_v, one_v, two_v, three_v, result_v);
+  fn_v = *caml_named_value("fromFileRevision");
+  one_v = caml_copy_string(one);
+  two_v = caml_copy_string(two);
+  three_v = Val_int(three);
+  result_v = caml_callback3(fn_v, one_v, two_v, three_v);
+  updateLastError();
+  CAMLreturnT(int, Int_val(result_v));
+}
+void cpdf_setToolPath(char* str, char* str2) {
+  CAMLparam0();
+  CAMLlocal4(fn, instr, instr2, out);
+  fn = *caml_named_value("setToolPath");
+  instr = caml_copy_string(str);
+  instr2 = caml_copy_string(str2);
+  out = caml_callback2(fn, instr, instr2);
+  updateLastError();
+  CAMLreturn0;
 }
 
 /* CHAPTER 2. Merging and Splitting */
@@ -998,6 +1121,43 @@ void cpdf_hardBox(int pdf, int range, char* box) {
   updateLastError();
   CAMLreturn0;
 }
+void cpdf_centerToFit(int pdf, int range, double sx, double sy) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 4);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_double(sx);
+  args[3] = caml_copy_double(sy);
+  fn = *caml_named_value("centerToFit");
+  unit = caml_callbackN(fn, 4, args);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_centerToFitPaper(int pdf, int range, int angle) {
+  CAMLparam0();
+  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
+  fn = *caml_named_value("centerToFitPaper");
+  pdf_v = Val_int(pdf);
+  range_v = Val_int(range);
+  angle_v = Val_int(angle);
+  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_stretch(int pdf, int range, double sx, double sy) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 4);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_double(sx);
+  args[3] = caml_copy_double(sy);
+  fn = *caml_named_value("stretch");
+  unit = caml_callbackN(fn, 4, args);
+  updateLastError();
+  CAMLreturn0;
+}
 
 /* CHAPTER 5. Compression */
 
@@ -1153,12 +1313,13 @@ void cpdf_endSetBookmarkInfo(int pdf) {
   updateLastError();
   CAMLreturn0;
 }
-void* cpdf_getBookmarksJSON(int pdf, int* retlen) {
+void* cpdf_getBookmarksJSON(int filesize, int pdf, int* retlen) {
   CAMLparam0();
-  CAMLlocal3(fn, bytestream, pdf_v);
+  CAMLlocal4(fn, filesize_v, bytestream, pdf_v);
   fn = *caml_named_value("getBookmarksJSON");
   pdf_v = Val_int(pdf);
-  bytestream = caml_callback(fn, pdf_v);
+  filesize_v = Val_int(filesize);
+  bytestream = caml_callback2(fn, filesize_v, pdf_v);
   updateLastError();
   char* memory = NULL;
   int size = Caml_ba_array_val(bytestream)->dim[0];
@@ -1186,23 +1347,43 @@ void cpdf_setBookmarksJSON(int pdf, void* data, int len) {
   CAMLreturn0;
 }
 void cpdf_tableOfContents(int pdf, char* font, double fontsize, char* title,
-                          int bookmark) {
+                          int bookmark, int dotleader) {
   CAMLparam0();
-  CAMLlocalN(args, 5);
+  CAMLlocal2(fn_v, out_v);
+  CAMLlocalN(args, 6);
   args[0] = Val_int(pdf);
   args[1] = caml_copy_string(font);
   args[2] = caml_copy_double(fontsize);
   args[3] = caml_copy_string(title);
-  args[4] = Val_int(bookmark);
-  CAMLlocal2(fn_v, out_v);
+  args[4] = Val_bool(bookmark);
+  args[5] = Val_bool(dotleader);
   fn_v = *caml_named_value("tableOfContents");
-  out_v = caml_callbackN(fn_v, 5, args);
+  out_v = caml_callbackN(fn_v, 6, args);
+  updateLastError();
   CAMLreturn0;
 }
 
 /* CHAPTER 7. Presentations */
 
-/* Not included in the library version */
+void cpdf_presentation(int pdf, int range, char* transition, double duration,
+                       int horizontal, int inward, int direction,
+                       double effect_duration) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 8);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_string(transition);
+  args[3] = caml_copy_double(duration);
+  args[4] = Val_bool(horizontal);
+  args[5] = Val_bool(inward);
+  args[6] = Val_int(direction);
+  args[7] = caml_copy_double(effect_duration);
+  fn = *caml_named_value("presentation");
+  unit = caml_callbackN(fn, 8, args);
+  updateLastError();
+  CAMLreturn0;
+}
 
 /* CHAPTER 8. Logos, Watermarks and Stamps */
 
@@ -1231,7 +1412,7 @@ void cpdf_stampUnder(int pdf, int range, int angle) {
 
 void cpdf_stampExtended(int pdf, int pdf2, int range, int isover,
                         int scale_stamp_to_fit, struct cpdf_position pos,
-                        int relative_to_cropbox) {
+                        char* relative_to_box) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
   CAMLlocalN(args, 9);
@@ -1244,35 +1425,39 @@ void cpdf_stampExtended(int pdf, int pdf2, int range, int isover,
   args[5] = caml_copy_double(pos.cpdf_coord1);
   args[6] = caml_copy_double(pos.cpdf_coord2);
   args[7] = Val_int(pos.cpdf_anchor);
-  args[8] = Val_int(relative_to_cropbox);
+  args[8] = caml_copy_string(relative_to_box);
   unit = caml_callbackN(fn, 9, args);
   updateLastError();
   CAMLreturn0;
 }
 
-int cpdf_combinePages(int a, int b) {
+int cpdf_combinePages(int under, int over, int scale_to_fit, int underneath) {
   CAMLparam0();
-  CAMLlocal4(fn, out_v, av, bv);
-  av = Val_int(a);
-  bv = Val_int(b);
+  CAMLlocal2(fn, pdf_v);
+  CAMLlocalN(args, 4);
+  args[0] = Val_int(under);
+  args[1] = Val_int(over);
+  args[2] = Val_bool(scale_to_fit);
+  args[3] = Val_bool(underneath);
   fn = *caml_named_value("combinePages");
-  out_v = caml_callback2(fn, av, bv);
+  pdf_v = caml_callbackN(fn, 4, args);
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(pdf_v));
 }
 
 void cpdf_addText(int metrics, int pdf, int range, char* text,
                   struct cpdf_position pos, double linespacing, int bates,
-                  char* font, double fontsize, double r, double g, double b,
-                  int underneath, int cropbox, int outline, double opacity,
+                  int bates_pad_to, char* font, double fontsize, double r,
+                  double g, double b, int underneath, char* relative_to_box,
+                  int outline, double opacity,
                   enum cpdf_justification justification, int midline,
-                  int topline, char* filename, double linewidth,
-                  int embed_fonts) {
+                  int topline, int rotation, int url_border, char* filename,
+                  double linewidth) {
   CAMLparam0();
   CAMLlocal2(fn, unit);
-  CAMLlocalN(args, 24);
+  CAMLlocalN(args, 26);
   fn = *caml_named_value("addText");
-  args[0] = Val_int(metrics);
+  args[0] = Val_bool(metrics);
   args[1] = Val_int(pdf);
   args[2] = Val_int(range);
   args[3] = caml_copy_string(text);
@@ -1281,62 +1466,73 @@ void cpdf_addText(int metrics, int pdf, int range, char* text,
   args[6] = caml_copy_double(pos.cpdf_coord2);
   args[7] = caml_copy_double(linespacing);
   args[8] = Val_int(bates);
-  args[9] = caml_copy_string(font);
-  args[10] = caml_copy_double(fontsize);
-  args[11] = caml_copy_double(r);
-  args[12] = caml_copy_double(g);
-  args[13] = caml_copy_double(b);
-  args[14] = Val_int(underneath);
-  args[15] = Val_int(cropbox);
-  args[16] = Val_int(outline);
-  args[17] = caml_copy_double(opacity);
-  args[18] = Val_int(justification);
-  args[19] = Val_int(midline);
-  args[20] = Val_int(topline);
-  args[21] = caml_copy_string(filename);
-  args[22] = caml_copy_double(linewidth);
-  args[23] = Val_int(embed_fonts);
-  unit = caml_callbackN(fn, 24, args);
+  args[9] = Val_int(bates_pad_to);
+  args[10] = caml_copy_string(font);
+  args[11] = caml_copy_double(fontsize);
+  args[12] = caml_copy_double(r);
+  args[13] = caml_copy_double(g);
+  args[14] = caml_copy_double(b);
+  args[15] = Val_bool(underneath);
+  args[16] = caml_copy_string(relative_to_box);
+  args[17] = Val_bool(outline);
+  args[18] = caml_copy_double(opacity);
+  args[19] = Val_int(justification);
+  args[20] = Val_bool(midline);
+  args[21] = Val_bool(topline);
+  args[22] = Val_int(rotation);
+  args[23] = Val_bool(url_border);
+  args[24] = caml_copy_string(filename);
+  args[25] = caml_copy_double(linewidth);
+  unit = caml_callbackN(fn, 26, args);
+  updateLastError();
+  CAMLreturn0;
+}
+
+void cpdf_addRectangle(int pdf, int range, double w, double h,
+                       struct cpdf_position pos, double r, double g, double b,
+                       int outline, double linewidth, double opacity,
+                       char* relative_to_box, int underneath) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 15);
+  fn = *caml_named_value("addRectangle");
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_double(w);
+  args[3] = caml_copy_double(h);
+  args[4] = Val_int(pos.cpdf_anchor);
+  args[5] = caml_copy_double(pos.cpdf_coord1);
+  args[6] = caml_copy_double(pos.cpdf_coord2);
+  args[7] = caml_copy_double(r);
+  args[8] = caml_copy_double(g);
+  args[9] = caml_copy_double(b);
+  args[10] = Val_bool(outline);
+  args[11] = caml_copy_double(linewidth);
+  args[12] = caml_copy_double(opacity);
+  args[13] = caml_copy_string(relative_to_box);
+  args[14] = Val_bool(underneath);
+  unit = caml_callbackN(fn, 15, args);
   updateLastError();
   CAMLreturn0;
 }
 
 void cpdf_addTextSimple(int pdf, int range, char* text,
                         struct cpdf_position pos, char* font, double fontsize) {
-  CAMLparam0();
-  char s[] = "";
-  cpdf_addText(0,
-               /* Do not collect metrics, but add text */
-               pdf, range, text, pos, 1.0,
-               /* Normal line spacing */
-               0,
-               /* Starting bates number */
-               font, fontsize, 0,
-               /* r = 0 */
-               0,
-               /* g = 0 */
-               0,
-               /* b = 0 */
-               0,
-               /* Text not underneath */
-               0,
-               /* Text not relative to crop box */
-               0,
-               /* Text not outlined */
-               1.0,
-               /* Opaque */
-               cpdf_leftJustify, 0,
-               /* baseline not midline */
-               0,
-               /* baseline not topline */
-               s,
-               /* file name */
-               0.0,
-               /* line width */
-               0
-               /* don't embed fonts */
-  );
-  CAMLreturn0;
+  cpdf_addText(0, /* Add text, rather than collecting metrics */
+               pdf, range, text, pos, 1.0,    /* Normal line spacing */
+               0,                             /* Starting bates number */
+               0,                             /* No bates padding */
+               font, fontsize, 0.0, 0.0, 0.0, /* Black */
+               0,                             /* Not underneath */
+               "/MediaBox",                   /* Relative to media box */
+               0,                             /* Not outlined */
+               1.0,                           /* Opaque */
+               cpdf_leftJustify, 0,           /* Baseline, not midline */
+               0,                             /* Baseline, not topline */
+               0,                             /* Not rotated */
+               0,                             /* No URL border */
+               "",                            /* No file name */
+               0.0);                          /* Line width */
 }
 
 int cpdf_removeText(int a, int b) {
@@ -1521,34 +1717,30 @@ void cpdf_padMultipleBefore(int o, int n) {
 
 /* CHAPTER 10. Annotations */
 
-void* cpdf_annotationsJSON(int pdf, int* retlen) {
+void* cpdf_annotationsJSON(int pdf, int range, char* subtypes,
+                           char* subtypes_no, int* retlen) {
   CAMLparam0();
-  CAMLlocal3(fn, bytestream, pdf_v);
+  CAMLlocal2(fn, bytestream);
+  CAMLlocalN(args, 4);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_string(subtypes);
+  args[3] = caml_copy_string(subtypes_no);
   fn = *caml_named_value("annotationsJSON");
-  pdf_v = Val_int(pdf);
-  bytestream = caml_callback(fn, pdf_v);
+  bytestream = caml_callbackN(fn, 4, args);
   updateLastError();
-  char* memory = NULL;
-  int size = Caml_ba_array_val(bytestream)->dim[0];
-  memory = calloc(size, sizeof(char));
-  if (memory == NULL && size > 0) fprintf(stderr, "annotationsJSON: failed");
-  if (size > 0) {
-    int x;
-    char* indata = Caml_ba_data_val(bytestream);
-    for (x = 0; x < size; x++) {
-      memory[x] = indata[x];
-    };
-  }
-  *retlen = size;
-  CAMLreturnT(void*, memory);
+  CAMLreturnT(void*, copy_bytestream(bytestream, retlen, "annotationsJSON"));
 }
-void cpdf_removeAnnotations(int o, int n) {
+void cpdf_removeAnnotations(int pdf, int range, char* one, char* two) {
   CAMLparam0();
-  CAMLlocal4(fn, o_v, n_v, unit_out);
-  fn = *caml_named_value("removeAnnotations");
-  o_v = Val_int(o);
-  n_v = Val_int(n);
-  unit_out = caml_callback2(fn, o_v, n_v);
+  CAMLlocal2(fn_v, unit_v);
+  CAMLlocalN(args, 4);
+  fn_v = *caml_named_value("removeAnnotations");
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_string(one);
+  args[3] = caml_copy_string(two);
+  unit_v = caml_callbackN(fn_v, 4, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -1560,6 +1752,51 @@ void cpdf_setAnnotationsJSON(int pdf, void* data, int len) {
   fn = *caml_named_value("setAnnotationsJSON");
   valpdf = Val_int(pdf);
   unit = caml_callback2(fn, valpdf, bytestream);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_flattenAnnotations(int pdf, int range, char* one, char* two) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, unit_v);
+  CAMLlocalN(args, 4);
+  fn_v = *caml_named_value("flattenAnnotations");
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_string(one);
+  args[3] = caml_copy_string(two);
+  unit_v = caml_callbackN(fn_v, 4, args);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_copyAnnotations(int pdf, int range, int angle) {
+  CAMLparam0();
+  CAMLlocal5(unit, fn, pdf_v, range_v, angle_v);
+  fn = *caml_named_value("copyAnnotations");
+  pdf_v = Val_int(pdf);
+  range_v = Val_int(range);
+  angle_v = Val_int(angle);
+  unit = caml_callback3(fn, pdf_v, range_v, angle_v);
+  updateLastError();
+  CAMLreturn0;
+}
+
+void cpdf_addRedactionAnnotation(int pdf, int range, double minx, double miny,
+                                 double maxx, double maxy, char* overlay,
+                                 char* font, double fontsize) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 9);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_double(minx);
+  args[3] = caml_copy_double(miny);
+  args[4] = caml_copy_double(maxx);
+  args[5] = caml_copy_double(maxy);
+  args[6] = caml_copy_string(overlay);
+  args[7] = caml_copy_string(font);
+  args[8] = caml_copy_double(fontsize);
+  fn = *caml_named_value("addRedactionAnnotation");
+  unit = caml_callbackN(fn, 9, args);
   updateLastError();
   CAMLreturn0;
 }
@@ -2651,6 +2888,66 @@ void* cpdf_compositionJSON(int filesize, int pdf, int* retlen) {
   *retlen = size;
   CAMLreturnT(void*, memory);
 }
+void cpdf_setLanguage(int pdf, char* s) {
+  CAMLparam0();
+  CAMLlocal4(unit, fn, pdf_v, s_v);
+  fn = *caml_named_value("setLanguage");
+  pdf_v = Val_int(pdf);
+  s_v = caml_copy_string(s);
+  unit = caml_callback2(fn, pdf_v, s_v);
+  updateLastError();
+  CAMLreturn0;
+}
+char* cpdf_getLanguage(int key) {
+  CAMLparam0();
+  CAMLlocal3(f, key_v, out_v);
+  f = *caml_named_value("getLanguage");
+  key_v = Val_int(key);
+  out_v = caml_callback(f, key_v);
+  updateLastError();
+  CAMLreturnT(char*, (char*)String_val(out_v));
+}
+void cpdf_removeAllMetadata(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removeAllMetadata");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_addPageLabelsJSON(int pdf, void* data, int len) {
+  CAMLparam0();
+  CAMLlocal4(unit, bytestream, fn, valpdf);
+  bytestream =
+      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+  fn = *caml_named_value("addPageLabelsJSON");
+  valpdf = Val_int(pdf);
+  unit = caml_callback2(fn, valpdf, bytestream);
+  updateLastError();
+  CAMLreturn0;
+}
+void* cpdf_signatureInfoJSON(int pdf, int* retlen) {
+  CAMLparam0();
+  CAMLlocal3(fn, bytestream, pdf_v);
+  fn = *caml_named_value("signatureInfoJSON");
+  pdf_v = Val_int(pdf);
+  bytestream = caml_callback(fn, pdf_v);
+  updateLastError();
+  char* memory = NULL;
+  int size = Caml_ba_array_val(bytestream)->dim[0];
+  memory = calloc(size, sizeof(char));
+  if (memory == NULL && size > 0) fprintf(stderr, "signatureInfoJSON: failed");
+  if (size > 0) {
+    int x;
+    char* indata = Caml_ba_data_val(bytestream);
+    for (x = 0; x < size; x++) {
+      memory[x] = indata[x];
+    };
+  }
+  *retlen = size;
+  CAMLreturnT(void*, memory);
+}
 
 /* CHAPTER 12. File Attachments */
 
@@ -2773,6 +3070,40 @@ void* cpdf_getAttachmentData(int pdf, int* retlen) {
   *retlen = size;
   CAMLreturnT(void*, memory);
 }
+char* cpdf_getAttachmentDescription(int key) {
+  CAMLparam0();
+  CAMLlocal3(f, key_v, out_v);
+  f = *caml_named_value("getAttachmentDescription");
+  key_v = Val_int(key);
+  out_v = caml_callback(f, key_v);
+  updateLastError();
+  CAMLreturnT(char*, (char*)String_val(out_v));
+}
+char* cpdf_getAttachmentRelationship(int key) {
+  CAMLparam0();
+  CAMLlocal3(f, key_v, out_v);
+  f = *caml_named_value("getAttachmentRelationship");
+  key_v = Val_int(key);
+  out_v = caml_callback(f, key_v);
+  updateLastError();
+  CAMLreturnT(char*, (char*)String_val(out_v));
+}
+
+void cpdf_attachFileExtended(char* filename, int pdf, int pagenumber,
+                             char* relationship, char* description) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 5);
+  args[0] = caml_copy_string(filename);
+  args[1] = Val_int(pdf);
+  args[2] = Val_int(pagenumber);
+  args[3] = caml_copy_string(relationship);
+  args[4] = caml_copy_string(description);
+  fn = *caml_named_value("attachFileExtended");
+  unit = caml_callbackN(fn, 5, args);
+  updateLastError();
+  CAMLreturn0;
+}
 void cpdf_endGetAttachments() {
   CAMLparam0();
   CAMLlocal2(fn_v, unit_v);
@@ -2784,12 +3115,13 @@ void cpdf_endGetAttachments() {
 
 /* CHAPTER 13. Images */
 
-int cpdf_startGetImages(int pdf) {
+int cpdf_startGetImages(int a, int b) {
   CAMLparam0();
-  CAMLlocal3(fn, in_v, out_v);
+  CAMLlocal4(fn, out_v, av, bv);
+  av = Val_int(a);
+  bv = Val_int(b);
   fn = *caml_named_value("startGetImages");
-  in_v = Val_int(pdf);
-  out_v = caml_callback(fn, in_v);
+  out_v = caml_callback2(fn, av, bv);
   updateLastError();
   CAMLreturnT(int, Int_val(out_v));
 }
@@ -2882,15 +3214,14 @@ void cpdf_endGetImages() {
   updateLastError();
   CAMLreturn0;
 }
-int cpdf_startGetImageResolution(int pdf, double res) {
+int cpdf_startGetImageResolution(int pdf, double res, int inline_images) {
   CAMLparam0();
-  CAMLlocal4(fn, pdf_v, out_v, res_v);
+  CAMLlocal2(fn, result_v);
   fn = *caml_named_value("startGetImageResolution");
-  pdf_v = Val_int(pdf);
-  res_v = caml_copy_double(res);
-  out_v = caml_callback2(fn, pdf_v, res_v);
+  result_v = caml_callback3(fn, Val_int(pdf), caml_copy_double(res),
+                            Val_bool(inline_images));
   updateLastError();
-  CAMLreturnT(int, Int_val(out_v));
+  CAMLreturnT(int, Int_val(result_v));
 }
 int cpdf_getImageResolutionPageNumber(int pdf) {
   CAMLparam0();
@@ -2963,35 +3294,24 @@ void cpdf_endGetImageResolution() {
   updateLastError();
   CAMLreturn0;
 }
-void* cpdf_imageResolutionJSON(int pdf, int* retlen, double f) {
+void* cpdf_imageResolutionJSON(int pdf, int* retlen, double res,
+                               int inline_images) {
   CAMLparam0();
-  CAMLlocal4(fn, bytestream, pdf_v, f_v);
+  CAMLlocal3(fn, res_v, bytestream);
   fn = *caml_named_value("imageResolutionJSON");
-  pdf_v = Val_int(pdf);
-  f_v = caml_copy_double(f);
-  bytestream = caml_callback2(fn, pdf_v, f_v);
+  res_v = caml_copy_double(res);
+  bytestream = caml_callback3(fn, Val_int(pdf), res_v, Val_bool(inline_images));
   updateLastError();
-  char* memory = NULL;
-  int size = Caml_ba_array_val(bytestream)->dim[0];
-  memory = calloc(size, sizeof(char));
-  if (memory == NULL && size > 0)
-    fprintf(stderr, "imageResolutionJSON: failed");
-  if (size > 0) {
-    int x;
-    char* indata = Caml_ba_data_val(bytestream);
-    for (x = 0; x < size; x++) {
-      memory[x] = indata[x];
-    };
-  }
-  *retlen = size;
-  CAMLreturnT(void*, memory);
+  CAMLreturnT(void*,
+              copy_bytestream(bytestream, retlen, "imageResolutionJSON"));
 }
-void* cpdf_imagesJSON(int pdf, int* retlen) {
+void* cpdf_imagesJSON(int filesize, int pdf, int* retlen) {
   CAMLparam0();
-  CAMLlocal3(fn, bytestream, pdf_v);
+  CAMLlocal4(fn, filesize_v, bytestream, pdf_v);
   fn = *caml_named_value("imagesJSON");
   pdf_v = Val_int(pdf);
-  bytestream = caml_callback(fn, pdf_v);
+  filesize_v = Val_int(filesize);
+  bytestream = caml_callback2(fn, filesize_v, pdf_v);
   updateLastError();
   char* memory = NULL;
   int size = Caml_ba_array_val(bytestream)->dim[0];
@@ -3006,6 +3326,92 @@ void* cpdf_imagesJSON(int pdf, int* retlen) {
   }
   *retlen = size;
   CAMLreturnT(void*, memory);
+}
+void cpdf_extractImages(int pdf, int range, char* spec, int merge_masks,
+                        int inline_images) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 5);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_string(spec);
+  args[3] = Val_bool(merge_masks);
+  args[4] = Val_bool(inline_images);
+  fn = *caml_named_value("extractImages");
+  unit = caml_callbackN(fn, 5, args);
+  updateLastError();
+  CAMLreturn0;
+}
+
+void cpdf_extractSingleImage(int pdf, int objnum, char* filename,
+                             int merge_masks) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 4);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(objnum);
+  args[2] = caml_copy_string(filename);
+  args[3] = Val_bool(merge_masks);
+  fn = *caml_named_value("extractSingleImage");
+  unit = caml_callbackN(fn, 4, args);
+  updateLastError();
+  CAMLreturn0;
+}
+
+void cpdf_processImages(int pdf, int range, double jpeg_quality,
+                        double jpeg_quality_lossless,
+                        double jpeg2000_quality_lossless, char* onebppmethod,
+                        double dpi_threshold, double resample_factor,
+                        double jpeg_to_jpeg_scale, double jpeg_to_jpeg_dpi,
+                        int force) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 11);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_double(jpeg_quality);
+  args[3] = caml_copy_double(jpeg_quality_lossless);
+  args[4] = caml_copy_double(jpeg2000_quality_lossless);
+  args[5] = caml_copy_string(onebppmethod);
+  args[6] = caml_copy_double(dpi_threshold);
+  args[7] = caml_copy_double(resample_factor);
+  args[8] = caml_copy_double(jpeg_to_jpeg_scale);
+  args[9] = caml_copy_double(jpeg_to_jpeg_dpi);
+  args[10] = Val_bool(force);
+  fn = *caml_named_value("processImages");
+  unit = caml_callbackN(fn, 11, args);
+  updateLastError();
+  CAMLreturn0;
+}
+
+void cpdf_rasterize(int pdf, int range, char* device, double resolution) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 4);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_string(device);
+  args[3] = caml_copy_double(resolution);
+  fn = *caml_named_value("rasterize");
+  unit = caml_callbackN(fn, 4, args);
+  updateLastError();
+  CAMLreturn0;
+}
+
+void cpdf_outputImages(int pdf, int range, char* spec, char* device,
+                       double resolution) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 5);
+  args[0] = Val_int(pdf);
+  args[1] = Val_int(range);
+  args[2] = caml_copy_string(spec);
+  args[3] = caml_copy_string(device);
+  args[4] = caml_copy_double(resolution);
+  fn = *caml_named_value("outputImages");
+  unit = caml_callbackN(fn, 5, args);
+  updateLastError();
+  CAMLreturn0;
 }
 
 /* CHAPTER 14. Fonts */
@@ -3129,6 +3535,15 @@ void cpdf_JSONUTF8(int pdf) {
   updateLastError();
   CAMLreturn0;
 }
+void cpdf_setProcessStructTrees(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("setProcessStructTrees");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
 
 void cpdf_outputJSON(char* filename, int parse_content, int no_stream_data,
                      int decompress_streams, int pdf) {
@@ -3193,6 +3608,29 @@ int cpdf_fromJSONMemory(void* data, int len) {
   CAMLreturnT(int, Int_val(pdf_v));
 }
 
+void* cpdf_pageContentJSON(int filesize, int pdf, int* retlen) {
+  CAMLparam0();
+  CAMLlocal4(fn, filesize_v, bytestream, pdf_v);
+  fn = *caml_named_value("pageContentJSON");
+  pdf_v = Val_int(pdf);
+  filesize_v = Val_int(filesize);
+  bytestream = caml_callback2(fn, filesize_v, pdf_v);
+  updateLastError();
+  char* memory = NULL;
+  int size = Caml_ba_array_val(bytestream)->dim[0];
+  memory = calloc(size, sizeof(char));
+  if (memory == NULL && size > 0) fprintf(stderr, "pageContentJSON: failed");
+  if (size > 0) {
+    int x;
+    char* indata = Caml_ba_data_val(bytestream);
+    for (x = 0; x < size; x++) {
+      memory[x] = indata[x];
+    };
+  }
+  *retlen = size;
+  CAMLreturnT(void*, memory);
+}
+
 /* CHAPTER 16. Optional Content Groups */
 
 int cpdf_startGetOCGList(int pdf) {
@@ -3249,6 +3687,25 @@ void cpdf_OCGOrderAll(int pdf) {
   updateLastError();
   CAMLreturn0;
 }
+void cpdf_OCGRemove(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("OCGRemove");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_OCGReplace(int pdf, char* s) {
+  CAMLparam0();
+  CAMLlocal4(unit, fn, pdf_v, s_v);
+  fn = *caml_named_value("OCGReplace");
+  pdf_v = Val_int(pdf);
+  s_v = caml_copy_string(s);
+  unit = caml_callback2(fn, pdf_v, s_v);
+  updateLastError();
+  CAMLreturn0;
+}
 
 /* CHAPTER 17. Creating New PDFs */
 
@@ -3273,32 +3730,43 @@ int cpdf_blankDocumentPaper(int a, int b) {
   updateLastError();
   CAMLreturnT(int, Int_val(out_v));
 }
-int cpdf_textToPDF(double w, double h, char* font, double fontsize,
-                   char* filename) {
+int cpdf_textToPDF(double w, double h, char* font, double fontsize, double r,
+                   double g, double b, double margin, char* filename) {
   CAMLparam0();
-  CAMLlocal2(fn_v, out_v);
-  CAMLlocalN(args, 5);
+  CAMLlocal2(fn, pdf_v);
+  CAMLlocalN(args, 9);
   args[0] = caml_copy_double(w);
   args[1] = caml_copy_double(h);
   args[2] = caml_copy_string(font);
   args[3] = caml_copy_double(fontsize);
-  args[4] = caml_copy_string(filename);
-  fn_v = *caml_named_value("textToPDF");
-  out_v = caml_callbackN(fn_v, 5, args);
-  CAMLreturnT(int, Int_val(out_v));
+  args[4] = caml_copy_double(r);
+  args[5] = caml_copy_double(g);
+  args[6] = caml_copy_double(b);
+  args[7] = caml_copy_double(margin);
+  args[8] = caml_copy_string(filename);
+  fn = *caml_named_value("textToPDF");
+  pdf_v = caml_callbackN(fn, 9, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(pdf_v));
 }
-int cpdf_textToPDFPaper(int papersize, char* font, double fontsize,
-                        char* filename) {
+
+int cpdf_textToPDFPaper(int papersize, char* font, double fontsize, double r,
+                        double g, double b, double margin, char* filename) {
   CAMLparam0();
-  CAMLlocal2(fn_v, out_v);
-  CAMLlocalN(args, 4);
-  fn_v = *caml_named_value("textToPDFPaper");
+  CAMLlocal2(fn, pdf_v);
+  CAMLlocalN(args, 8);
   args[0] = Val_int(papersize);
   args[1] = caml_copy_string(font);
   args[2] = caml_copy_double(fontsize);
-  args[3] = caml_copy_string(filename);
-  out_v = caml_callbackN(fn_v, 4, args);
-  CAMLreturnT(int, Int_val(out_v));
+  args[3] = caml_copy_double(r);
+  args[4] = caml_copy_double(g);
+  args[5] = caml_copy_double(b);
+  args[6] = caml_copy_double(margin);
+  args[7] = caml_copy_string(filename);
+  fn = *caml_named_value("textToPDFPaper");
+  pdf_v = caml_callbackN(fn, 8, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(pdf_v));
 }
 int cpdf_fromPNG(char* str) {
   CAMLparam0();
@@ -3320,32 +3788,42 @@ int cpdf_fromJPEG(char* str) {
 }
 
 int cpdf_textToPDFMemory(double w, double h, char* font, double fontsize,
+                         double r, double g, double b, double margin,
                          void* data, int len) {
   CAMLparam0();
   CAMLlocal2(fn, pdf_v);
-  CAMLlocalN(args, 5);
+  CAMLlocalN(args, 9);
   args[0] = caml_copy_double(w);
   args[1] = caml_copy_double(h);
   args[2] = caml_copy_string(font);
   args[3] = caml_copy_double(fontsize);
-  args[4] = caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+  args[4] = caml_copy_double(r);
+  args[5] = caml_copy_double(g);
+  args[6] = caml_copy_double(b);
+  args[7] = caml_copy_double(margin);
+  args[8] = caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
   fn = *caml_named_value("textToPDFMemory");
-  pdf_v = caml_callbackN(fn, 5, args);
+  pdf_v = caml_callbackN(fn, 9, args);
   updateLastError();
   CAMLreturnT(int, Int_val(pdf_v));
 }
 
 int cpdf_textToPDFPaperMemory(int papersize, char* font, double fontsize,
+                              double r, double g, double b, double margin,
                               void* data, int len) {
   CAMLparam0();
   CAMLlocal2(fn, pdf_v);
-  CAMLlocalN(args, 4);
+  CAMLlocalN(args, 8);
   args[0] = Val_int(papersize);
   args[1] = caml_copy_string(font);
   args[2] = caml_copy_double(fontsize);
-  args[3] = caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+  args[3] = caml_copy_double(r);
+  args[4] = caml_copy_double(g);
+  args[5] = caml_copy_double(b);
+  args[6] = caml_copy_double(margin);
+  args[7] = caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
   fn = *caml_named_value("textToPDFPaperMemory");
-  pdf_v = caml_callbackN(fn, 4, args);
+  pdf_v = caml_callbackN(fn, 8, args);
   updateLastError();
   CAMLreturnT(int, Int_val(pdf_v));
 }
@@ -3370,6 +3848,42 @@ int cpdf_fromJPEGMemory(void* data, int len) {
   pdf_v = caml_callback(fn, bytestream);
   updateLastError();
   CAMLreturnT(int, Int_val(pdf_v));
+}
+
+int cpdf_blankDocumentPDFUA(int subformat, char* title, int papersize,
+                            int pages) {
+  CAMLparam0();
+  CAMLlocal2(fn, pdf_v);
+  CAMLlocalN(args, 4);
+  args[0] = Val_int(subformat);
+  args[1] = caml_copy_string(title);
+  args[2] = Val_int(papersize);
+  args[3] = Val_int(pages);
+  fn = *caml_named_value("blankDocumentPDFUA");
+  pdf_v = caml_callbackN(fn, 4, args);
+  updateLastError();
+  CAMLreturnT(int, Int_val(pdf_v));
+}
+
+void cpdf_portfolioAddFile(char* one, char* two, char* three) {
+  CAMLparam0();
+  CAMLlocal5(fn_v, one_v, two_v, three_v, unit_v);
+  fn_v = *caml_named_value("portfolioAddFile");
+  one_v = caml_copy_string(one);
+  two_v = caml_copy_string(two);
+  three_v = caml_copy_string(three);
+  unit_v = caml_callback3(fn_v, one_v, two_v, three_v);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_portfolio(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("portfolio");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
 }
 
 /* CHAPTER 18. Drawing on PDFs */
@@ -4175,6 +4689,433 @@ void cpdf_removeClipping(int o, int n) {
   CAMLparam0();
   CAMLlocal4(fn, o_v, n_v, unit_out);
   fn = *caml_named_value("removeClipping");
+  o_v = Val_int(o);
+  n_v = Val_int(n);
+  unit_out = caml_callback2(fn, o_v, n_v);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removeJavaScript(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removeJavaScript");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+int cpdf_containsJavaScript(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, in_v, out_v);
+  fn = *caml_named_value("containsJavaScript");
+  in_v = Val_int(pdf);
+  out_v = caml_callback(fn, in_v);
+  updateLastError();
+  CAMLreturnT(int, Int_val(out_v));
+}
+void cpdf_removeArticleThreads(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removeArticleThreads");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removePagePiece(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removePagePiece");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removeSearchIndex(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removeSearchIndex");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removeOutputIntents(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removeOutputIntents");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removeWebCapture(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removeWebCapture");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removeProcsets(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removeProcsets");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removeAcroForm(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removeAcroForm");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removeThumbnails(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removeThumbnails");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removePageComments(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removePageComments");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_sanitize(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("sanitize");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removeMarkedContent(int o, int n) {
+  CAMLparam0();
+  CAMLlocal4(fn, o_v, n_v, unit_out);
+  fn = *caml_named_value("removeMarkedContent");
+  o_v = Val_int(o);
+  n_v = Val_int(n);
+  unit_out = caml_callback2(fn, o_v, n_v);
+  updateLastError();
+  CAMLreturn0;
+}
+void* cpdf_getObjJSON(int pdf, char* str, int* retlen) {
+  CAMLparam0();
+  CAMLlocal4(fn, bytestream, pdf_v, str_v);
+  fn = *caml_named_value("getObjJSON");
+  pdf_v = Val_int(pdf);
+  str_v = caml_copy_string(str);
+  bytestream = caml_callback2(fn, pdf_v, str_v);
+  updateLastError();
+  char* memory = NULL;
+  int size = Caml_ba_array_val(bytestream)->dim[0];
+  memory = calloc(size, sizeof(char));
+  if (memory == NULL && size > 0) fprintf(stderr, "getObjJSON: failed");
+  if (size > 0) {
+    int x;
+    char* indata = Caml_ba_data_val(bytestream);
+    for (x = 0; x < size; x++) {
+      memory[x] = indata[x];
+    };
+  }
+  *retlen = size;
+  CAMLreturnT(void*, memory);
+}
+void cpdf_replaceObj(int pdf, char* f, char* t) {
+  CAMLparam0();
+  CAMLlocal5(pdf_v, unit_v, fn, f_v, t_v);
+  pdf_v = Val_int(pdf);
+  fn = *caml_named_value("replaceObj");
+  f_v = caml_copy_string(f);
+  t_v = caml_copy_string(t);
+  unit_v = caml_callback3(fn, pdf_v, f_v, t_v);
+  CAMLreturn0;
+}
+void cpdf_removeObj(int pdf, char* s) {
+  CAMLparam0();
+  CAMLlocal4(unit, fn, pdf_v, s_v);
+  fn = *caml_named_value("removeObj");
+  pdf_v = Val_int(pdf);
+  s_v = caml_copy_string(s);
+  unit = caml_callback2(fn, pdf_v, s_v);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_replaceStream(int pdf, char* f, char* t) {
+  CAMLparam0();
+  CAMLlocal5(pdf_v, unit_v, fn, f_v, t_v);
+  pdf_v = Val_int(pdf);
+  fn = *caml_named_value("replaceStream");
+  f_v = caml_copy_string(f);
+  t_v = caml_copy_string(t);
+  unit_v = caml_callback3(fn, pdf_v, f_v, t_v);
+  CAMLreturn0;
+}
+
+void* cpdf_extractStream(int pdf, char* objspec, int decompress, int* retlen) {
+  CAMLparam0();
+  CAMLlocal5(fn, bytestream, pdf_v, objspec_v, decompress_v);
+  fn = *caml_named_value("extractStream");
+  pdf_v = Val_int(pdf);
+  objspec_v = caml_copy_string(objspec);
+  decompress_v = Val_bool(decompress);
+  bytestream = caml_callback3(fn, pdf_v, objspec_v, decompress_v);
+  updateLastError();
+  char* memory = NULL;
+  int size = Caml_ba_array_val(bytestream)->dim[0];
+  memory = calloc(size, sizeof(char));
+  if (memory == NULL && size > 0) fprintf(stderr, "extractStream: failed");
+  if (size > 0) {
+    int x;
+    char* indata = Caml_ba_data_val(bytestream);
+    for (x = 0; x < size; x++) {
+      memory[x] = indata[x];
+    };
+  }
+  *retlen = size;
+  CAMLreturnT(void*, memory);
+}
+
+/* CHAPTER 20. Accessibility (PDF/UA) */
+
+void* cpdf_verifyJSON(int pdf, char* str, int* retlen) {
+  CAMLparam0();
+  CAMLlocal4(fn, bytestream, pdf_v, str_v);
+  fn = *caml_named_value("verifyJSON");
+  pdf_v = Val_int(pdf);
+  str_v = caml_copy_string(str);
+  bytestream = caml_callback2(fn, pdf_v, str_v);
+  updateLastError();
+  char* memory = NULL;
+  int size = Caml_ba_array_val(bytestream)->dim[0];
+  memory = calloc(size, sizeof(char));
+  if (memory == NULL && size > 0) fprintf(stderr, "verifyJSON: failed");
+  if (size > 0) {
+    int x;
+    char* indata = Caml_ba_data_val(bytestream);
+    for (x = 0; x < size; x++) {
+      memory[x] = indata[x];
+    };
+  }
+  *retlen = size;
+  CAMLreturnT(void*, memory);
+}
+void cpdf_markAs(int o, int n) {
+  CAMLparam0();
+  CAMLlocal4(fn, o_v, n_v, unit_out);
+  fn = *caml_named_value("markAs");
+  o_v = Val_int(o);
+  n_v = Val_int(n);
+  unit_out = caml_callback2(fn, o_v, n_v);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removeMark(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removeMark");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void* cpdf_extractStructTree(int pdf, int* retlen) {
+  CAMLparam0();
+  CAMLlocal3(fn, bytestream, pdf_v);
+  fn = *caml_named_value("extractStructTree");
+  pdf_v = Val_int(pdf);
+  bytestream = caml_callback(fn, pdf_v);
+  updateLastError();
+  char* memory = NULL;
+  int size = Caml_ba_array_val(bytestream)->dim[0];
+  memory = calloc(size, sizeof(char));
+  if (memory == NULL && size > 0) fprintf(stderr, "extractStructTree: failed");
+  if (size > 0) {
+    int x;
+    char* indata = Caml_ba_data_val(bytestream);
+    for (x = 0; x < size; x++) {
+      memory[x] = indata[x];
+    };
+  }
+  *retlen = size;
+  CAMLreturnT(void*, memory);
+}
+void cpdf_replaceStructTree(int pdf, void* data, int len) {
+  CAMLparam0();
+  CAMLlocal4(unit, bytestream, fn, valpdf);
+  bytestream =
+      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+  fn = *caml_named_value("replaceStructTree");
+  valpdf = Val_int(pdf);
+  unit = caml_callback2(fn, valpdf, bytestream);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_removeStructTree(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("removeStructTree");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_markAsArtifact(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("markAsArtifact");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+
+/* CHAPTER 21. Redaction */
+
+void cpdf_redactReset() {
+  CAMLparam0();
+  CAMLlocal2(fn_v, unit_v);
+  fn_v = *caml_named_value("redactReset");
+  unit_v = caml_callback(fn_v, Val_unit);
+  updateLastError();
+  CAMLreturn0;
+}
+
+void cpdf_redactSetSpecs(char* text, char* images, char* inline_images,
+                         char* vectors, char* annotations) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 5);
+  args[0] = caml_copy_string(text);
+  args[1] = caml_copy_string(images);
+  args[2] = caml_copy_string(inline_images);
+  args[3] = caml_copy_string(vectors);
+  args[4] = caml_copy_string(annotations);
+  fn = *caml_named_value("redactSetSpecs");
+  unit = caml_callbackN(fn, 5, args);
+  updateLastError();
+  CAMLreturn0;
+}
+
+void cpdf_redactSetLinkSpecs(char* one, char* two, char* three) {
+  CAMLparam0();
+  CAMLlocal5(fn_v, one_v, two_v, three_v, unit_v);
+  fn_v = *caml_named_value("redactSetLinkSpecs");
+  one_v = caml_copy_string(one);
+  two_v = caml_copy_string(two);
+  three_v = caml_copy_string(three);
+  unit_v = caml_callback3(fn_v, one_v, two_v, three_v);
+  updateLastError();
+  CAMLreturn0;
+}
+
+void cpdf_redactSetAppearance(int show, double r, double g, double b,
+                              int outline, double opacity, double linewidth,
+                              int underneath) {
+  CAMLparam0();
+  CAMLlocal2(fn, unit);
+  CAMLlocalN(args, 8);
+  args[0] = Val_bool(show);
+  args[1] = caml_copy_double(r);
+  args[2] = caml_copy_double(g);
+  args[3] = caml_copy_double(b);
+  args[4] = Val_bool(outline);
+  args[5] = caml_copy_double(opacity);
+  args[6] = caml_copy_double(linewidth);
+  args[7] = Val_bool(underneath);
+  fn = *caml_named_value("redactSetAppearance");
+  unit = caml_callbackN(fn, 8, args);
+  updateLastError();
+  CAMLreturn0;
+}
+
+void cpdf_redactSetInvert(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("redactSetInvert");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_redactSetApplyAppearance(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("redactSetApplyAppearance");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_redactSetSanitize(int pdf) {
+  CAMLparam0();
+  CAMLlocal3(fn, int_in, unit_out);
+  fn = *caml_named_value("redactSetSanitize");
+  int_in = Val_int(pdf);
+  unit_out = caml_callback(fn, int_in);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_redactPages(int o, int n) {
+  CAMLparam0();
+  CAMLlocal4(fn, o_v, n_v, unit_out);
+  fn = *caml_named_value("redactPages");
+  o_v = Val_int(o);
+  n_v = Val_int(n);
+  unit_out = caml_callback2(fn, o_v, n_v);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_redactShape(int pdf, int range, char* box) {
+  CAMLparam0();
+  CAMLlocal5(unit, fn, pdf_v, range_v, box_v);
+  fn = *caml_named_value("redactShape");
+  pdf_v = Val_int(pdf);
+  range_v = Val_int(range);
+  box_v = caml_copy_string(box);
+  unit = caml_callback3(fn, pdf_v, range_v, box_v);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_redactApply(int o, int n) {
+  CAMLparam0();
+  CAMLlocal4(fn, o_v, n_v, unit_out);
+  fn = *caml_named_value("redactApply");
+  o_v = Val_int(o);
+  n_v = Val_int(n);
+  unit_out = caml_callback2(fn, o_v, n_v);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_redactApplyType(int pdf, int range, char* box) {
+  CAMLparam0();
+  CAMLlocal5(unit, fn, pdf_v, range_v, box_v);
+  fn = *caml_named_value("redactApplyType");
+  pdf_v = Val_int(pdf);
+  range_v = Val_int(range);
+  box_v = caml_copy_string(box);
+  unit = caml_callback3(fn, pdf_v, range_v, box_v);
+  updateLastError();
+  CAMLreturn0;
+}
+void cpdf_showBoundingBoxes(int o, int n) {
+  CAMLparam0();
+  CAMLlocal4(fn, o_v, n_v, unit_out);
+  fn = *caml_named_value("showBoundingBoxes");
   o_v = Val_int(o);
   n_v = Val_int(n);
   unit_out = caml_callback2(fn, o_v, n_v);

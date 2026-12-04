@@ -8,6 +8,7 @@ type pdf
 
 val fast : bool ref
 val setFast : unit -> unit
+val setProcessStructTrees : bool -> unit
 val setSlow : unit -> unit
 val embedStd14 : bool -> unit
 val embedStd14Dir : string -> unit
@@ -62,6 +63,9 @@ val toFileMemoryEncrypted : pdf -> int -> int array -> string -> string -> bool 
 val toFileMemoryEncryptedExt : pdf -> int -> int array -> string -> string -> bool -> bool -> bool -> bool -> bool -> Pdfio.rawbytes
 val hasPermission : pdf -> int -> bool
 val encryptionKind : pdf -> int
+val numberRevisions : string -> int
+val fromFileRevision : string -> string -> int -> pdf
+val setToolPath : string -> string -> unit
 
 (* CHAPTER 2. Merging and Splitting *)
 val mergeSimple : pdf array -> pdf
@@ -99,6 +103,9 @@ val removeArt : pdf -> range -> unit
 val removeTrim : pdf -> range -> unit
 val removeBleed : pdf -> range -> unit
 val hardBox : pdf -> range -> string -> unit
+val centerToFit : pdf -> range -> float -> float -> unit
+val centerToFitPaper : pdf -> range -> int -> unit
+val stretch : pdf -> range -> float -> float -> unit
 val trimMarks : pdf -> range -> unit
 val showBoxes : pdf -> range -> unit
 
@@ -123,18 +130,20 @@ val setBookmarkPage : pdf -> int -> int -> unit
 val setBookmarkLevel : int -> int -> unit
 val setBookmarkText : int -> string -> unit
 val setBookmarkOpenStatus : int -> bool -> unit
-val getBookmarksJSON : pdf -> Pdfio.rawbytes
+val getBookmarksJSON : pdf -> bool -> Pdfio.rawbytes
 val setBookmarksJSON : pdf -> Pdfio.rawbytes -> unit
-val tableOfContents : pdf -> string -> float -> string -> bool -> unit
+val tableOfContents : pdf -> string -> float -> string -> bool -> bool -> unit
 
 (* CHAPTER 7. Presentations *)
+val presentation : pdf -> range -> string -> float -> bool -> bool -> int -> float -> unit
 
 (* CHAPTER 8. Logos, Watermarks and Stamps *)
 val stampOn : pdf -> pdf -> range -> unit
 val stampUnder : pdf -> pdf -> range -> unit
-val stampExtended : pdf -> pdf -> range -> bool -> bool -> float -> float -> int -> bool -> unit 
-val combinePages : pdf -> pdf -> pdf
-val addText : bool -> pdf -> int -> string -> int -> float -> float -> float -> int -> string -> float -> float -> float -> float -> bool -> bool -> bool -> float -> Cpdfutil.justification -> bool -> bool -> string -> float -> bool -> unit
+val stampExtended : pdf -> pdf -> range -> bool -> bool -> float -> float -> int -> string -> unit
+val combinePages : pdf -> pdf -> bool -> bool -> pdf
+val addText : bool -> pdf -> int -> string -> int -> float -> float -> float -> int -> int -> string -> float -> float -> float -> float -> bool -> string -> bool -> float -> Cpdfutil.justification -> bool -> bool -> int -> bool -> string -> float -> unit
+val addRectangle : pdf -> range -> float -> float -> int -> float -> float -> float -> float -> float -> bool -> float -> float -> string -> bool -> unit
 val textWidth : string -> string -> int
 val removeText : pdf -> range -> unit
 val addContent : string -> bool -> int -> int -> unit
@@ -154,9 +163,12 @@ val padMultiple : pdf -> int -> unit
 val padMultipleBefore : pdf -> int -> unit
 
 (* CHAPTER 10. Annotations *)
-val annotationsJSON : pdf -> Pdfio.rawbytes
-val removeAnnotations : pdf -> range -> unit
+val annotationsJSON : pdf -> range -> string -> string -> Pdfio.rawbytes
+val removeAnnotations : pdf -> range -> string -> string -> unit
 val setAnnotationsJSON : pdf -> Pdfio.rawbytes -> unit
+val flattenAnnotations : pdf -> range -> string -> string -> unit
+val copyAnnotations : pdf -> pdf -> range -> unit
+val addRedactionAnnotation : pdf -> range -> float -> float -> float -> float -> string -> string -> float -> unit
 
 (* CHAPTER 11. Document Information and Metadata *)
 val getVersion : pdf -> int
@@ -246,6 +258,11 @@ val getPageLabelRange : int -> int
 val endGetPageLabels : unit -> unit
 val getPageLabelStringForPage : pdf -> int -> string
 val compositionJSON : int -> pdf -> Pdfio.rawbytes
+val setLanguage : pdf -> string -> unit
+val getLanguage : pdf -> string
+val removeAllMetadata : pdf -> unit
+val addPageLabelsJSON : pdf -> Pdfio.rawbytes -> unit
+val signatureInfoJSON : pdf -> Pdfio.rawbytes
 
 (* CHAPTER 12. File Attachments *)
 val attachFile : string -> pdf -> unit
@@ -259,9 +276,12 @@ val numberGetAttachments : unit -> int
 val getAttachmentName : int -> string
 val getAttachmentPage : int -> int
 val getAttachmentData : int -> Pdfio.rawbytes 
+val attachFileExtended : string -> pdf -> int -> string -> string -> unit
+val getAttachmentDescription : int -> string
+val getAttachmentRelationship : int -> string
 
 (* CHAPTER 13. Images *)
-val startGetImages : int -> int
+val startGetImages : int -> bool -> int
 val getImageObjNum : int -> int
 val getImagePages : int -> string
 val getImageName : int -> string
@@ -272,7 +292,7 @@ val getImageBPC : int -> int
 val getImageColSpace : int -> string
 val getImageFilter : int -> string
 val endGetImages : unit -> unit
-val startGetImageResolution : int -> float -> int
+val startGetImageResolution : int -> float -> bool -> int
 val getImageResolutionPageNumber : int -> int
 val getImageResolutionImageName : int -> string
 val getImageResolutionXPixels : int -> int
@@ -281,8 +301,13 @@ val getImageResolutionXRes : int -> float
 val getImageResolutionYRes : int -> float
 val getImageResolutionObjNum : int -> int
 val endGetImageResolution : unit -> unit
-val imageResolutionJSON : int -> float -> Pdfio.rawbytes
-val imagesJSON : int -> Pdfio.rawbytes
+val imageResolutionJSON : int -> float -> bool -> Pdfio.rawbytes
+val imagesJSON : int -> bool -> Pdfio.rawbytes
+val extractImages : pdf -> range -> string -> bool -> bool -> unit
+val extractSingleImage : pdf -> int -> string -> bool -> unit
+val processImages : pdf -> range -> float -> float -> float -> string -> float -> float -> float -> float -> bool -> unit
+val rasterize : pdf -> range -> string -> float -> unit
+val outputImages : pdf -> range -> string -> string -> float -> unit
 
 (* CHAPTER 14. Fonts *)
 val numberFonts : unit -> int
@@ -302,6 +327,7 @@ val outputJSON : string -> bool -> bool -> bool -> int -> unit
 val outputJSONMemory : bool -> bool -> bool -> int -> Pdfio.rawbytes 
 val fromJSON : string -> pdf
 val fromJSONMemory : Pdfio.rawbytes -> pdf
+val pageContentJSON : pdf -> range -> Pdfio.rawbytes
 
 (* CHAPTER 16. Optional Content Groups *)
 val startGetOCGList : int -> int
@@ -310,18 +336,23 @@ val endGetOCGList : unit -> unit
 val ocgCoalesce : int -> unit
 val ocgRename : int -> string -> string -> unit
 val ocgOrderAll : int -> unit
+val ocgRemove : pdf -> unit
+val ocgReplace : pdf -> string -> unit
 
 (* CHAPTER 17. Creating New PDFs *)
 val blankDocument : float -> float -> int -> pdf
 val blankDocumentPaper : int -> int -> pdf
-val textToPDF : float -> float -> string -> float -> string -> pdf
-val textToPDFPaper : int -> string -> float -> string -> pdf
-val textToPDFMemory : float -> float -> string -> float -> Pdfio.rawbytes -> pdf
-val textToPDFPaperMemory : int -> string -> float -> Pdfio.rawbytes -> pdf
+val textToPDF : float -> float -> string -> float -> float -> float -> float -> float -> string -> pdf
+val textToPDFPaper : int -> string -> float -> float -> float -> float -> float -> string -> pdf
+val textToPDFMemory : float -> float -> string -> float -> float -> float -> float -> float -> Pdfio.rawbytes -> pdf
+val textToPDFPaperMemory : int -> string -> float -> float -> float -> float -> float -> Pdfio.rawbytes -> pdf
 val fromPNG : string -> pdf
 val fromJPEG : string -> pdf
 val fromPNGMemory : Pdfio.rawbytes -> pdf
 val fromJPEGMemory : Pdfio.rawbytes -> pdf
+val blankDocumentPDFUA : int -> string -> int -> int -> pdf
+val portfolioAddFile : string -> string -> string -> unit
+val portfolio : pdf -> unit
 
 (* CHAPTER 18. Drawing on PDFs *)
 val drawBegin : unit -> unit
@@ -405,3 +436,44 @@ val replaceDictEntry : pdf -> string -> string -> unit
 val replaceDictEntrySearch : pdf -> string -> string -> string -> unit
 val getDictEntries : pdf -> string -> Pdfio.rawbytes
 val removeClipping : pdf -> range -> unit
+val removeJavaScript : pdf -> unit
+val containsJavaScript : pdf -> bool
+val removeArticleThreads : pdf -> unit
+val removePagePiece : pdf -> unit
+val removeOutputIntents : pdf -> unit
+val removeProcsets : pdf -> unit
+val removeThumbnails : pdf -> unit
+val removeSearchIndex : pdf -> unit
+val removeWebCapture : pdf -> unit
+val removeAcroForm : pdf -> unit
+val removePageComments : pdf -> unit
+val sanitize : pdf -> unit
+val removeMarkedContent : pdf -> range -> unit
+val getObjJSON : pdf -> string -> Pdfio.rawbytes
+val replaceObj : pdf -> string -> string -> unit
+val removeObj : pdf -> string -> unit
+val extractStream : pdf -> string -> bool -> Pdfio.rawbytes
+val replaceStream : pdf -> string -> string -> unit
+
+(* CHAPTER 20. Accessibility (PDF/UA) *)
+val verifyJSON : pdf -> string -> Pdfio.rawbytes
+val markAs : pdf -> int -> unit
+val removeMark : pdf -> unit
+val extractStructTree : pdf -> Pdfio.rawbytes
+val replaceStructTree : pdf -> Pdfio.rawbytes -> unit
+val removeStructTree : pdf -> unit
+val markAsArtifact : pdf -> unit
+
+(* CHAPTER 21. Redaction *)
+val redactReset : unit -> unit
+val redactSetSpecs : string -> string -> string -> string -> string -> unit
+val redactSetLinkSpecs : string -> string -> string -> unit
+val redactSetAppearance : bool -> float -> float -> float -> bool -> float -> float -> bool -> unit
+val redactSetInvert : bool -> unit
+val redactSetApplyAppearance : bool -> unit
+val redactSetSanitize : bool -> unit
+val redactPages : pdf -> range -> unit
+val redactShape : pdf -> range -> string -> unit
+val redactApply : pdf -> range -> unit
+val redactApplyType : pdf -> range -> string -> unit
+val showBoundingBoxes : pdf -> range -> unit
