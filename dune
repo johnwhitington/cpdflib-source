@@ -24,6 +24,7 @@
  (modules cpdflib)
  (modes object shared_object)
  (libraries unix camlpdf cpdf)
+ (ocamlopt_flags (:standard -I %{lib:cpdf:__private__/cpdfthirdparty/.public_cmi}))
  (foreign_stubs (language c) (names cpdflibwrapper)))
 
 ; Static library: the complete object file is the whole library.

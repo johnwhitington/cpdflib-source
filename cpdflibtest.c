@@ -112,6 +112,31 @@ int main(int argc, char** argv) {
   int fout = cpdf_fromFile("cpdflibmanual.pdf", "");
   cpdf_toFile(fout, "testoutputs/01tofile.pdf", false, false);
   prerr();
+  printf("---cpdf_toFile() linearized\n");
+  cpdf_toFile(fout, "testoutputs/01tofilelinearized.pdf", true, false);
+  prerr();
+  printf("islinearized:%i\n",
+         cpdf_isLinearized("testoutputs/01tofilelinearized.pdf"));
+  printf("---cpdf_toMemory() linearized\n");
+  int linlen;
+  void* linbuf = cpdf_toMemory(fout, true, false, &linlen);
+  prerr();
+  int linpdf = cpdf_fromMemory(linbuf, linlen, "");
+  prerr();
+  printf("Pages = %i\n", cpdf_pages(linpdf));
+  cpdf_deletePdf(linpdf);
+  cpdf_free(linbuf);
+  printf("---cpdf_toFileEncrypted() linearized\n");
+  int linperms = cpdf_noEdit;
+  int linenc = cpdf_fromFile("cpdflibmanual.pdf", "");
+  cpdf_toFileEncrypted(linenc, cpdf_aes256bitisotrue, &linperms, 1, "owner",
+                       "user", true, false,
+                       "testoutputs/01tofilelinearizedencrypted.pdf");
+  prerr();
+  printf("islinearized:%i\n",
+         cpdf_isLinearized("testoutputs/01tofilelinearizedencrypted.pdf"));
+  cpdf_deletePdf(linenc);
+  prerr();
   printf("---cpdf_toFileExt()\n");
   cpdf_toFileExt(fout, "testoutputs/01tofileext.pdf", false, true, true, true,
                  true);

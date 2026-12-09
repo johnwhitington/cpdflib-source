@@ -196,8 +196,9 @@ int cpdf_pagesFast(const char[], const char[]);
 
 /*
  * cpdf_toFile (pdf, filename, linearize, make_id) writes the file to a given
- * filename. If linearize is true, it will be linearized if a linearizer is
- * available. If make_id is true, it will be given a new ID.
+ * filename. If linearize is true, it will be linearized. If it cannot be
+ * linearized, it is written without linearization. If make_id is true, it will
+ * be given a new ID.
  *
  * NB: Unlike with the command line tool, cpdf, streams decompressed during
  * processing will not automatically be compressed when writing. Call
@@ -212,8 +213,9 @@ void cpdf_toFile(int, const char[], int, int);
  * existing object streams will be preserved. If generate_objstm is true,
  * object streams will be generated even if not originally present. If
  * compress_objstm is true, object streams will be compressed (what we
- * usually want). WARNING: the pdf argument will be invalid after this call,
- * and should be discarded.
+ * usually want). When linearizing, object streams are used if generate_objstm
+ * is true, or if preserve_objstm is true and the file had them. WARNING: the
+ * pdf argument will be invalid after this call, and should be discarded.
  */
 void cpdf_toFileExt(int, const char[], int, int, int, int, int);
 
@@ -300,6 +302,9 @@ void cpdf_toFileEncrypted(int, int, int*, int, const char[], const char[], int,
  * preserve_objstm, generate_objstm, compress_objstm, filename) WARNING: the
  * pdf argument will be invalid after this call, and should be discarded.
  */
+void cpdf_toFileEncryptedExt(int, int, int*, int, const char[], const char[],
+                             int, int, int, int, int, const char[]);
+
 /* cpdf_toMemoryEncrypted(pdf, encryption_method, permissions,
  * permission_length, owner_password, user password, linearize, makeid,
  * length) writes to memory as encrypted, filling in the length. */
@@ -313,9 +318,6 @@ void* cpdf_toMemoryEncrypted(int, int, int*, int, const char[], const char[],
  * cpdf_toFileEncryptedExt. */
 void* cpdf_toMemoryEncryptedExt(int, int, int*, int, const char[], const char[],
                                 int, int, int, int, int, int*);
-
-void cpdf_toFileEncryptedExt(int, int, int*, int, const char[], const char[],
-                             int, int, int, int, int, const char[]);
 
 /*
  * cpdf_hasPermission(pdf, permission) returns true if the given permission

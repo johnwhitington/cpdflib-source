@@ -296,12 +296,70 @@ let fromMemoryLazy rawbytes userpw =
   with
     e -> handle_error "fromMemoryLazy" e; err_int
 
+(* Write a PDF to a file or to memory. If [linearize] is set, CamlPDF's
+linearizer is used. Object streams are then used in the same circumstances as
+for ordinary output. If the file cannot be linearized, it is written without
+linearization instead, as cpdf does. *)
+let object_streams_for pdf preserve_objstm generate_objstm =
+  generate_objstm
+  || preserve_objstm && Hashtbl.length pdf.Pdf.objects.Pdf.object_stream_ids > 0
+
+let write_file
+  ?(preserve_objstm = false) ?(generate_objstm = false) ?(compress_objstm = true)
+  encrypt linearize make_id pdf filename
+=
+  if make_id then Pdf.change_id pdf filename;
+  let linearized =
+    linearize &&
+      try
+        Pdflinearize.pdf_to_file
+          ~mk_id:false
+          ~object_streams:(object_streams_for pdf preserve_objstm generate_objstm)
+          ~compress_objstm ?encrypt pdf filename;
+        true
+      with
+        Pdf.PDFError _ -> false
+  in
+    if not linearized then
+      Pdfwrite.pdf_to_file_options
+        ~preserve_objstm ~generate_objstm ~compress_objstm
+        encrypt false pdf filename
+
+let write_memory
+  ?(preserve_objstm = false) ?(generate_objstm = false) ?(compress_objstm = true)
+  encrypt linearize make_id pdf
+=
+  if make_id then Pdf.change_id pdf (string_of_float (Random.float 1.));
+  let to_bytes f =
+    let o, bytes = Pdfio.input_output_of_bytes (100 * 1024) in
+      f o;
+      Pdfio.raw_of_bytes (Pdfio.extract_bytes_from_input_output o bytes)
+  in
+  let linearized =
+    if not linearize then None else
+      try
+        Some
+          (to_bytes
+            (Pdflinearize.pdf_to_output
+               ~object_streams:(object_streams_for pdf preserve_objstm generate_objstm)
+               ~compress_objstm ?encrypt pdf))
+      with
+        Pdf.PDFError _ -> None
+  in
+    match linearized with
+    | Some data -> data
+    | None ->
+        to_bytes
+          (Pdfwrite.pdf_to_output
+             ~preserve_objstm ~generate_objstm ~compress_objstm
+             encrypt false pdf)
+
 (* Simple full write to a file *)
 let toFile pdf filename linearize make_id =
   try
     let pdf = lookup_pdf pdf in
       Pdf.remove_unreferenced pdf;
-      Pdfwrite.pdf_to_file_options None make_id pdf filename
+      write_file None linearize make_id pdf filename
   with
     e -> handle_error "toFile" e; err_unit
 
@@ -311,9 +369,9 @@ let toFileExt
   try
     let pdf = lookup_pdf pdf in
       Pdf.remove_unreferenced pdf;
-      Pdfwrite.pdf_to_file_options
+      write_file
         ~preserve_objstm ~generate_objstm ~compress_objstm
-        None make_id pdf filename
+        None linearize make_id pdf filename
   with
     e -> handle_error "toFileExt" e; err_unit
 
@@ -322,10 +380,7 @@ let toFileMemory pdf linearize make_id =
   try
     let pdf = lookup_pdf pdf in
       Pdf.remove_unreferenced pdf;
-      let o, bytes = Pdfio.input_output_of_bytes (100 * 1024) in
-        Pdfwrite.pdf_to_output None make_id pdf o;
-        Pdfio.raw_of_bytes
-          (Pdfio.extract_bytes_from_input_output o bytes)
+      write_memory None linearize make_id pdf
   with
     e -> handle_error "toFileMemory" e; err_data
 
@@ -335,12 +390,9 @@ let toFileMemoryExt
   try
     let pdf = lookup_pdf pdf in
       Pdf.remove_unreferenced pdf;
-      let o, bytes = Pdfio.input_output_of_bytes (100 * 1024) in
-        Pdfwrite.pdf_to_output
-          ~preserve_objstm ~generate_objstm ~compress_objstm
-          None make_id pdf o;
-        Pdfio.raw_of_bytes
-          (Pdfio.extract_bytes_from_input_output o bytes)
+      write_memory
+        ~preserve_objstm ~generate_objstm ~compress_objstm
+        None linearize make_id pdf
   with
     e -> handle_error "toFileMemoryExt" e; err_data
 
@@ -452,20 +504,20 @@ let toFileEncrypted_inner
   ?(compress_objstm = true)
   pdf encryption_method permissions owner_password user_password linearize makeid filename
 =
-  Pdfwrite.pdf_to_file_options
+  write_file
     ~preserve_objstm ~generate_objstm ~compress_objstm
     (Some (encryption_of encryption_method permissions owner_password user_password))
-    makeid pdf filename
+    linearize makeid pdf filename
 
 let toFileMemoryEncrypted_inner
   ?(preserve_objstm = false) ?(generate_objstm = false)
   ?(compress_objstm = true)
-  pdf encryption_method permissions owner_password user_password linearize makeid o
+  pdf encryption_method permissions owner_password user_password linearize makeid
 =
-  Pdfwrite.pdf_to_output
+  write_memory
     ~preserve_objstm ~generate_objstm ~compress_objstm
     (Some (encryption_of encryption_method permissions owner_password user_password))
-    makeid pdf o
+    linearize makeid pdf
 
 let read_method = function
   | 0 -> Pdfwrite.PDF40bit
@@ -504,11 +556,8 @@ let toFileMemoryEncrypted i mthd perms owner user linearize makeid =
   try
     let pdf = lookup_pdf i in
       Pdf.remove_unreferenced pdf;
-      let o, bytes = Pdfio.input_output_of_bytes (100 * 1024) in
-        toFileMemoryEncrypted_inner
-          (lookup_pdf i) (read_method mthd) (read_perms perms) owner user linearize makeid o;
-        Pdfio.raw_of_bytes
-          (Pdfio.extract_bytes_from_input_output o bytes)
+      toFileMemoryEncrypted_inner
+        pdf (read_method mthd) (read_perms perms) owner user linearize makeid
   with
     e -> handle_error "toFileMemoryEncrypted" e; err_data
 
@@ -531,12 +580,9 @@ let toFileMemoryEncryptedExt
   try
     let pdf = lookup_pdf i in
       Pdf.remove_unreferenced pdf;
-      let o, bytes = Pdfio.input_output_of_bytes (100 * 1024) in
-        toFileMemoryEncrypted_inner
-          ~preserve_objstm ~generate_objstm ~compress_objstm
-          (lookup_pdf i) (read_method mthd) (read_perms perms) owner user linearize makeid o;
-        Pdfio.raw_of_bytes
-          (Pdfio.extract_bytes_from_input_output o bytes)
+      toFileMemoryEncrypted_inner
+        ~preserve_objstm ~generate_objstm ~compress_objstm
+        pdf (read_method mthd) (read_perms perms) owner user linearize makeid
   with
     e -> handle_error "toFileMemoryEncryptedExt" e; err_data
 
@@ -3182,7 +3228,7 @@ let processImages
 =
   try
     Cpdfimage.process
-      ~im:!path_to_im ~force ~q ~qlossless ~qlossless2000 ~onebppmethod
+      ~force ~q ~qlossless ~qlossless2000 ~onebppmethod
       ~jbig2_lossy_threshold:0.85 ~length_threshold:100 ~percentage_threshold:99.
       ~pixel_threshold:25 ~dpi_threshold ~factor ~interpolate:false
       ~jpeg_to_jpeg_scale ~jpeg_to_jpeg_dpi
