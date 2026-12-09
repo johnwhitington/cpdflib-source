@@ -255,9 +255,66 @@ let validatePagespec range =
 let _ = Callback.register "parsePagespec" parsePagespec
 let _ = Callback.register "validatePagespec" validatePagespec
 
+(* The names of all files read as input, so that we can detect output to the
+same file, as cpdf does. *)
+let input_filenames = ref []
+
+let note_input_filename filename =
+  if not (List.mem filename !input_filenames) then
+    input_filenames := filename :: !input_filenames
+
+(* Are two filenames the same file? If the files can be found, we compare device
+and inode, so that differently-written names for the same file are caught. *)
+let same_file a b =
+  a = b ||
+    try
+      let sa = Unix.stat a and sb = Unix.stat b in
+        sa.Unix.st_dev = sb.Unix.st_dev && sa.Unix.st_ino = sb.Unix.st_ino
+    with _ -> false
+
+(* Write output to a file with [write], which takes a filename. If the output
+file is also a file we have read input from, we must not overwrite it while
+writing, since the input may still be being read from (lazily). Even if not, a
+failure part way through would destroy the input. So we write to a temporary
+file in the same directory, and copy it over the output file only once it is
+complete. We copy rather than rename so that the output file keeps its
+permissions and links, and because on Windows a file which is open (here, for
+reading) cannot be replaced by renaming, but can be overwritten. *)
+let write_output_file outname write =
+  if not (List.exists (same_file outname) !input_filenames) then write outname else
+    let temp =
+      Filename.temp_file ~temp_dir:(Filename.dirname outname) "cpdf" ".tmp"
+    in
+      begin try write temp with e -> (try Sys.remove temp with _ -> ()); raise e end;
+      begin try
+        let ic = open_in_bin temp in
+          begin try
+            let oc = open_out_bin outname in
+              begin try
+                let buf = Bytes.create 65536 in
+                let rec copy () =
+                  let n = input ic buf 0 65536 in
+                    if n > 0 then (output oc buf 0 n; copy ())
+                in
+                  copy ();
+                  close_out oc
+              with e -> close_out_noerr oc; raise e end
+          with e -> close_in_noerr ic; raise e end;
+          close_in ic
+      with e ->
+        (* Keep the temporary file, since the output file may be damaged. *)
+        Pdfe.log
+          (Printf.sprintf
+             "Failed to copy output to %s (%s). The complete output is in %s\n"
+             outname (Printexc.to_string e) temp);
+        raise e
+      end;
+      try Sys.remove temp with _ -> ()
+
 (* Read a file, no attempt at decryption, unless it's the blank user password. *)
 let fromFile filename userpw =
   try
+    note_input_filename filename;
     new_pdf (Pdfread.pdf_of_file (Some userpw) None filename)
   with
     e -> handle_error "fromFile" e; err_int
@@ -277,6 +334,7 @@ let fromMemory rawbytes userpw =
 decryption not required at any time. *)
 let fromFileLazy filename userpw =
   try
+    note_input_filename filename;
     let fh = open_in_bin filename in
       try
         new_pdf ~channel:fh (Pdfread.pdf_of_channel_lazy (Some userpw) None fh)
@@ -308,22 +366,25 @@ let write_file
   ?(preserve_objstm = false) ?(generate_objstm = false) ?(compress_objstm = true)
   encrypt linearize make_id pdf filename
 =
+  (* Generate the /ID from the real output name, since we may write to a
+  temporary file first. *)
   if make_id then Pdf.change_id pdf filename;
-  let linearized =
-    linearize &&
-      try
-        Pdflinearize.pdf_to_file
-          ~mk_id:false
-          ~object_streams:(object_streams_for pdf preserve_objstm generate_objstm)
-          ~compress_objstm ?encrypt pdf filename;
-        true
-      with
-        Pdf.PDFError _ -> false
-  in
-    if not linearized then
-      Pdfwrite.pdf_to_file_options
-        ~preserve_objstm ~generate_objstm ~compress_objstm
-        encrypt false pdf filename
+  write_output_file filename (fun filename ->
+    let linearized =
+      linearize &&
+        try
+          Pdflinearize.pdf_to_file
+            ~mk_id:false
+            ~object_streams:(object_streams_for pdf preserve_objstm generate_objstm)
+            ~compress_objstm ?encrypt pdf filename;
+          true
+        with
+          Pdf.PDFError _ -> false
+    in
+      if not linearized then
+        Pdfwrite.pdf_to_file_options
+          ~preserve_objstm ~generate_objstm ~compress_objstm
+          encrypt false pdf filename)
 
 let write_memory
   ?(preserve_objstm = false) ?(generate_objstm = false) ?(compress_objstm = true)
@@ -620,6 +681,7 @@ let numberRevisions filename =
 
 let fromFileRevision filename userpw revision =
   try
+    note_input_filename filename;
     new_pdf (Pdfread.pdf_of_file ~revision (Some userpw) None filename)
   with
     e -> handle_error "fromFileRevision" e; err_int
@@ -3276,10 +3338,15 @@ let _ = Callback.register "outputImages" outputImages
 (* CHAPTER 15. PDF and JSON *)
 let outputJSON filename parse_content no_stream_data decompress_streams pdf =
   try
-    let handle = open_out_bin filename in
-      Cpdfjson.to_output
-        (Pdfio.output_of_channel handle) ~utf8:!json_utf8 ~parse_content ~no_stream_data ~decompress_streams (lookup_pdf pdf);
-      close_out handle
+    let pdf = lookup_pdf pdf in
+      write_output_file filename (fun filename ->
+        let handle = open_out_bin filename in
+          try
+            Cpdfjson.to_output
+              (Pdfio.output_of_channel handle) ~utf8:!json_utf8 ~parse_content ~no_stream_data ~decompress_streams pdf;
+            close_out handle
+          with
+            e -> close_out_noerr handle; raise e)
   with
     e -> handle_error "outputJSON" e; err_unit
 
@@ -3296,6 +3363,7 @@ let _ = Callback.register "outputJSONMemory" outputJSONMemory
 
 let fromJSON filename =
   try
+    note_input_filename filename;
     let fh = open_in_bin filename in
       try
         let pdf = Cpdfjson.of_input (Pdfio.input_of_channel fh) in

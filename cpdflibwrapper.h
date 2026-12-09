@@ -200,6 +200,10 @@ int cpdf_pagesFast(const char[], const char[]);
  * linearized, it is written without linearization. If make_id is true, it will
  * be given a new ID.
  *
+ * It is safe to write to a file which was read from (even lazily): the output
+ * is then written to a temporary file, and copied over the original only once
+ * it is complete.
+ *
  * NB: Unlike with the command line tool, cpdf, streams decompressed during
  * processing will not automatically be compressed when writing. Call
  * cpdf_compress() first.
