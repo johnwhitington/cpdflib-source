@@ -18,6 +18,7 @@ val enumeratePDFsKey : int -> int
 val enumeratePDFsInfo : int -> string
 val endEnumeratePDFs : unit -> unit
 val deletePdf : int -> unit
+val replacePdf : int -> int -> unit
 val onexit : unit -> unit
 type range = string
 val parsePagespec : pdf -> range -> int array

@@ -36,7 +36,7 @@ int cpdf_~(void *data, int len, char *userpw) {
   CAMLparam0();
   CAMLlocal4(pdf_v, bytestream, fn, userpw_v);
   bytestream =
-      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+      bigarray_of_data(data, len);
   fn = *caml_named_value("~");
   userpw_v = caml_copy_string(userpw);
   pdf_v = caml_callback2(fn, bytestream, userpw_v);
@@ -124,7 +124,7 @@ void cpdf_~(int pdf, void *data, int len) {
   CAMLparam0();
   CAMLlocal4(unit, bytestream, fn, valpdf);
   bytestream =
-      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+      bigarray_of_data(data, len);
   fn = *caml_named_value("~");
   valpdf = Val_int(pdf);
   unit = caml_callback2(fn, valpdf, bytestream);
@@ -336,8 +336,14 @@ struct cpdf_fontTableEntry {
 
 /* CHAPTER 0. Preliminaries */
 
+/* The argv given is ignored: the library never reads it, and on Windows
+ * caml_startup takes wide strings (char_os is wchar_t), so passing the
+ * caller's char** through would make OCaml misread it. */
 void cpdf_startup(char **argv) {
-  caml_startup(argv);
+  static char_os progname[] = {'c', 'p', 'd', 'f', 'l', 'i', 'b', 0};
+  static char_os *fixed_argv[] = {progname, NULL};
+  (void)argv;
+  caml_startup(fixed_argv);
   return;
 }
 
@@ -359,6 +365,19 @@ static char *copy_string(const char *s) {
   char *r = malloc(len);
   if (r != NULL) memcpy(r, s, len);
   return r;
+}
+
+/* Copy data supplied by the caller into a new bigarray managed by OCaml. Some
+ * functions (e.g. cpdf_fromMemoryLazy, cpdf_drawJPEGMemory,
+ * cpdf_attachFileFromMemory) keep the data as part of the PDF, so it must not
+ * alias the caller's buffer, which the caller is free to release or reuse as
+ * soon as the call returns. */
+static value bigarray_of_data(void *data, int len) {
+  if (len < 0) len = 0;
+  value ba =
+      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, NULL, (intnat)len);
+  if (len > 0) memcpy(Caml_ba_data_val(ba), data, len);
+  return ba;
 }
 
 /*
@@ -633,7 +652,7 @@ int cpdf_pagesFastMemory(char *password, void *data, int len) {
   CAMLlocal4(fn, password_v, bytestream, result_v);
   password_v = caml_copy_string(password);
   bytestream =
-      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+      bigarray_of_data(data, len);
   fn = *caml_named_value("pagesFastMemory");
   result_v = caml_callback2(fn, password_v, bytestream);
   updateLastError();
@@ -1376,7 +1395,7 @@ void cpdf_attachFileFromMemory(void *data, int length, char *filename,
   CAMLlocal5(unit_v, fn, filename_v, bytestream_v, pdf_v);
   fn = *caml_named_value("attachFileFromMemory");
   bytestream_v =
-      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, length);
+      bigarray_of_data(data, length);
   filename_v = caml_copy_string(filename);
   pdf_v = Val_int(pdf);
   unit_v = caml_callback3(fn, bytestream_v, filename_v, pdf_v);
@@ -1392,7 +1411,7 @@ void cpdf_attachFileToPageFromMemory(void *data, int length, char *filename,
   CAMLlocalN(args, 4);
   fn = *caml_named_value("attachFileToPageFromMemory");
   args[0] = bytestream_v =
-      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, length);
+      bigarray_of_data(data, length);
   args[1] = filename_v = caml_copy_string(filename);
   args[2] = Val_int(pdf);
   args[3] = Val_int(page);
@@ -1819,7 +1838,7 @@ int cpdf_fromJSONMemory(void *data, int len) {
   CAMLparam0();
   CAMLlocal3(pdf_v, bytestream, fn);
   bytestream =
-      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+      bigarray_of_data(data, len);
   fn = *caml_named_value("fromJSONMemory");
   pdf_v = caml_callback(fn, bytestream);
   updateLastError();
@@ -1915,7 +1934,7 @@ int cpdf_textToPDFMemory(double w, double h, char *font, double fontsize,
   args[5] = caml_copy_double(g);
   args[6] = caml_copy_double(b);
   args[7] = caml_copy_double(margin);
-  args[8] = caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+  args[8] = bigarray_of_data(data, len);
   fn = *caml_named_value("textToPDFMemory");
   pdf_v = caml_callbackN(fn, 9, args);
   updateLastError();
@@ -1935,7 +1954,7 @@ int cpdf_textToPDFPaperMemory(int papersize, char *font, double fontsize,
   args[4] = caml_copy_double(g);
   args[5] = caml_copy_double(b);
   args[6] = caml_copy_double(margin);
-  args[7] = caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+  args[7] = bigarray_of_data(data, len);
   fn = *caml_named_value("textToPDFPaperMemory");
   pdf_v = caml_callbackN(fn, 8, args);
   updateLastError();
@@ -1946,7 +1965,7 @@ int cpdf_fromPNGMemory(void *data, int len) {
   CAMLparam0();
   CAMLlocal3(pdf_v, bytestream, fn);
   bytestream =
-      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+      bigarray_of_data(data, len);
   fn = *caml_named_value("fromPNGMemory");
   pdf_v = caml_callback(fn, bytestream);
   updateLastError();
@@ -1957,7 +1976,7 @@ int cpdf_fromJPEGMemory(void *data, int len) {
   CAMLparam0();
   CAMLlocal3(pdf_v, bytestream, fn);
   bytestream =
-      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+      bigarray_of_data(data, len);
   fn = *caml_named_value("fromJPEGMemory");
   pdf_v = caml_callback(fn, bytestream);
   updateLastError();
@@ -2056,7 +2075,7 @@ int cpdf_drawJPEGMemory(char *name, void *data, int len) {
   CAMLlocal4(pdf_v, name_v, bytestream, fn);
   name_v = caml_copy_string(name);
   bytestream =
-      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+      bigarray_of_data(data, len);
   fn = *caml_named_value("drawJPEGMemory");
   pdf_v = caml_callback2(fn, name_v, bytestream);
   updateLastError();
@@ -2068,7 +2087,7 @@ int cpdf_drawPNGMemory(char *name, void *data, int len) {
   CAMLlocal4(pdf_v, name_v, bytestream, fn);
   name_v = caml_copy_string(name);
   bytestream =
-      caml_ba_alloc_dims(CAML_BA_UINT8 | CAML_BA_C_LAYOUT, 1, data, len);
+      bigarray_of_data(data, len);
   fn = *caml_named_value("drawPNGMemory");
   pdf_v = caml_callback2(fn, name_v, bytestream);
   updateLastError();

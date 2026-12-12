@@ -4,11 +4,15 @@
  * http://www.coherentpdf.com/
  *
  * Text arguments and results are in UTF8.
+ *
+ * Functions which take a buffer of data (pointer and length) copy it, so the
+ * caller may free or reuse the buffer as soon as the function returns.
  */
 
 /* CHAPTER 0. Preliminaries */
 
-/* The function cpdf_startup(argv) must be called before using the library. */
+/* The function cpdf_startup(argv) must be called before using the library.
+ * The argument is ignored, and may be NULL. */
 void cpdf_startup(char**);
 
 /* Return the version of the cpdflib library as a string */
@@ -99,7 +103,7 @@ int cpdf_fromFileLazy(const char[], const char[]);
 int cpdf_fromMemory(void*, int, const char[]);
 
 /*
- * cpdf_fromMemory(data, length, userpw) loads a file from memory, given a
+ * cpdf_fromMemoryLazy(data, length, userpw) loads a file from memory, given a
  * pointer and a length, and the user password, but lazily like
  * cpdf_fromFileLazy.
  */
@@ -1297,10 +1301,12 @@ enum cpdf_pageLabelStyle {
 /*
  * Add page labels.
  *
- * cpdf_addPageLabels(pdf, style, prefix, offset, range, progress)
+ * cpdf_addPageLabels(pdf, style, prefix, startval, range, progress)
  *
  * The prefix is prefix text for each label. The range is the page range the
- * labels apply to. Offset can be used to shift the numbering up or down.
+ * labels apply to. Startval is the number given to the first page of the
+ * range (usually 1). If progress is true, the numbering continues across each
+ * part of a range with gaps; otherwise each part restarts at startval.
  */
 void cpdf_addPageLabels(int, enum cpdf_pageLabelStyle, const char[], int,
                         const char[], int);
@@ -1601,8 +1607,9 @@ void cpdf_JSONUTF8(int);
  * */
 void cpdf_outputJSON(const char[], int, int, int, int);
 
-/* cpdf_outputJSONMemory(parse_content, no_stream_data, pdf, size) is like
- * outputJSON, but it writes to a buffer in memory. The length is filled in. */
+/* cpdf_outputJSONMemory(pdf, parse_content, no_stream_data,
+ * decompress_streams, length) is like outputJSON, but it writes to a buffer in
+ * memory. The length is filled in. */
 void* cpdf_outputJSONMemory(int, int, int, int, int*);
 
 /* Load a PDF from a JSON file given its filename. */
@@ -1871,16 +1878,16 @@ void cpdf_drawUse(char*);
  * under the given name. */
 void cpdf_drawJPEG(char*, char*);
 
-/* cpdf_drawJPEGMemory(name, data, length) loads a JPEG from the given file,
- * storing it under the given name. */
+/* cpdf_drawJPEGMemory(name, data, length) loads a JPEG from memory, storing
+ * it under the given name. */
 void cpdf_drawJPEGMemory(char*, void*, int);
 
 /* cpdf_drawPNG(name, filename) loads a non-interlaced non-transparent
  * PNG from the given file, storing it under the given name. */
 void cpdf_drawPNG(char*, char*);
 
-/* cpdf_drawPNG(name, data, length) loads a non-interlaced non-transparent
- * PNG from the given file, storing it under the given name. */
+/* cpdf_drawPNGMemory(name, data, length) loads a non-interlaced
+ * non-transparent PNG from memory, storing it under the given name. */
 void cpdf_drawPNGMemory(char*, void*, int);
 
 /* cpdf_drawImage(name) draws a stored image. To draw at the expected size, it
