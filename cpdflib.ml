@@ -311,22 +311,26 @@ let write_output_file outname write =
       end;
       try Sys.remove temp with _ -> ()
 
+(* Passwords for an AES256-encrypted file must be processed with SASLprep
+before CamlPDF is given them (see Cpdfsaslprep). [is_aes256] says whether the
+file is, and is called only if the password might need it. *)
+let read_userpw is_aes256 userpw =
+  fst (Cpdfsaslprep.prepare_for_read is_aes256 (Some userpw) None)
+
 (* Read a file, no attempt at decryption, unless it's the blank user password. *)
 let fromFile filename userpw =
   try
     note_input_filename filename;
-    new_pdf (Pdfread.pdf_of_file (Some userpw) None filename)
+    let userpw = read_userpw (fun () -> Cpdfsaslprep.file_is_aes256 filename) userpw in
+      new_pdf (Pdfread.pdf_of_file userpw None filename)
   with
     e -> handle_error "fromFile" e; err_int
 
 let fromMemory rawbytes userpw =
   try
-    new_pdf
-      (Pdfread.pdf_of_input
-         (Some userpw)
-         None
-         (Pdfio.input_of_bytes
-         (Pdfio.bytes_of_raw rawbytes)))
+    let bytes = Pdfio.bytes_of_raw rawbytes in
+    let userpw = read_userpw (fun () -> Cpdfsaslprep.input_is_aes256 (Pdfio.input_of_bytes bytes)) userpw in
+    new_pdf (Pdfread.pdf_of_input userpw None (Pdfio.input_of_bytes bytes))
   with
     e -> handle_error "fromMemory" e; err_int
 
@@ -337,7 +341,8 @@ let fromFileLazy filename userpw =
     note_input_filename filename;
     let fh = open_in_bin filename in
       try
-        new_pdf ~channel:fh (Pdfread.pdf_of_channel_lazy (Some userpw) None fh)
+        let userpw = read_userpw (fun () -> Cpdfsaslprep.channel_is_aes256 fh) userpw in
+          new_pdf ~channel:fh (Pdfread.pdf_of_channel_lazy userpw None fh)
       with
         _ -> close_in fh; raise Exit
   with
@@ -345,12 +350,9 @@ let fromFileLazy filename userpw =
 
 let fromMemoryLazy rawbytes userpw =
   try
-    new_pdf
-      (Pdfread.pdf_of_input_lazy
-         (Some userpw)
-         None
-         (Pdfio.input_of_bytes
-         (Pdfio.bytes_of_raw rawbytes)))
+    let bytes = Pdfio.bytes_of_raw rawbytes in
+    let userpw = read_userpw (fun () -> Cpdfsaslprep.input_is_aes256 (Pdfio.input_of_bytes bytes)) userpw in
+    new_pdf (Pdfread.pdf_of_input_lazy userpw None (Pdfio.input_of_bytes bytes))
   with
     e -> handle_error "fromMemoryLazy" e; err_int
 
@@ -471,7 +473,8 @@ let pagesFast password filename =
   try
     let channel = open_in_bin filename in
       try
-        let r = endpage_io (Pdfio.input_of_channel channel) (Some password) None in
+        let password = read_userpw (fun () -> Cpdfsaslprep.channel_is_aes256 channel) password in
+        let r = endpage_io (Pdfio.input_of_channel channel) password None in
           close_in channel;
           r
       with
@@ -481,8 +484,9 @@ let pagesFast password filename =
 
 let pagesFastMemory password rawbytes =
   try
-    let i = Pdfio.input_of_bytes (Pdfio.bytes_of_raw rawbytes) in
-    let r = endpage_io i (Some password) None in
+    let bytes = Pdfio.bytes_of_raw rawbytes in
+    let password = read_userpw (fun () -> Cpdfsaslprep.input_is_aes256 (Pdfio.input_of_bytes bytes)) password in
+    let r = endpage_io (Pdfio.input_of_bytes bytes) password None in
       r
   with
     e -> handle_error "pagesfast" e; err_int
@@ -521,7 +525,7 @@ let _ = Callback.register "encryptionKind" encryptionKind
 WasDecryptedWithUser, otherwise leave as is. *)
 let decryptPdf i p =
   let decryptPdf_inner pdf password =
-    match Pdfcrypt.decrypt_pdf password pdf with
+    match Pdfcrypt.decrypt_pdf (Cpdfsaslprep.prepare_for_pdf pdf password) pdf with
     | Some pdf, _ -> pdf
     | None, _ -> failwith "decrypt_pdf_inner"
   in
@@ -539,7 +543,7 @@ let decryptPdf i p =
 WasDecryptedWithOwner, otherwise leave as it. *)
 let decryptPdfOwner i p =
   let decryptPdfOwner_inner pdf password =
-    match Pdfcrypt.decrypt_pdf_owner password pdf with
+    match Pdfcrypt.decrypt_pdf_owner (Cpdfsaslprep.prepare_for_pdf pdf password) pdf with
     | Some pdf -> pdf
     | None -> failwith "decrypt_pdf_owner"
   in
@@ -553,12 +557,18 @@ let decryptPdfOwner i p =
     with
       e -> handle_error "decryptPdfOwner" e; err_unit
 
-(* Errors propagate to the caller, which reports them. *)
+(* Errors propagate to the caller, which reports them. Passwords for AES256 are
+processed with SASLprep (see Cpdfsaslprep). *)
 let encryption_of encryption_method permissions owner_password user_password =
+  let prepare pw =
+    match encryption_method with
+    | Pdfwrite.AES256bit _ | Pdfwrite.AES256bitISO _ -> Cpdfsaslprep.prepare pw
+    | _ -> pw
+  in
   {Pdfwrite.encryption_method = encryption_method;
    Pdfwrite.permissions = Array.to_list permissions;
-   Pdfwrite.owner_password = owner_password;
-   Pdfwrite.user_password = user_password}
+   Pdfwrite.owner_password = prepare owner_password;
+   Pdfwrite.user_password = prepare user_password}
 
 let toFileEncrypted_inner
   ?(preserve_objstm = false) ?(generate_objstm = false)
@@ -682,7 +692,8 @@ let numberRevisions filename =
 let fromFileRevision filename userpw revision =
   try
     note_input_filename filename;
-    new_pdf (Pdfread.pdf_of_file ~revision (Some userpw) None filename)
+    let userpw = read_userpw (fun () -> Cpdfsaslprep.file_is_aes256 ~revision filename) userpw in
+      new_pdf (Pdfread.pdf_of_file ~revision userpw None filename)
   with
     e -> handle_error "fromFileRevision" e; err_int
 
