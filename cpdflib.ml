@@ -1,8 +1,9 @@
 (* CHAPTER 1. Basics *)
 open Pdfutil
 
-(* We need to poke Cpdfcommand to get its module initialisation to run, to get
-the mutual recursion between Cpdfdrawcontrol and Cpdfcommand done. *)
+(* We need to poke Cpdfcommand to get its module initialisation to run: it seeds
+the random number generator, sets Pdfe.suppress_adjacent_duplicates and puts
+stdin and stdout into binary mode. *)
 let () = Cpdfcommand.null ()
 
 let fast = ref false
@@ -3626,8 +3627,8 @@ let _ = Callback.register "portfolio" portfolio
 let drawBegin () =
   try
     Cpdfdrawcontrol.drawops := [("_MAIN", [])];
-    !Cpdfdrawcontrol.setdrawing ();
-    !Cpdfdrawcontrol.setembedstd14 !embed_std14 !embed_std14_dir;
+    Cpdfdrawcontrol.drawing := true;
+    Cpdfdrawcontrol.embedstd14 := if !embed_std14 then Some !embed_std14_dir else None
   with
     e -> handle_error "drawBegin" e; err_unit
 
@@ -3864,11 +3865,11 @@ let loadFont a b =
     e -> handle_error "loadFont" e; err_unit
 
 let drawFont n =
-  try !Cpdfdrawcontrol.setfontname n with
+  try Cpdfdrawcontrol.setfont n with
     e -> handle_error "drawFont" e; err_unit
 
 let drawFontSize f =
-  try !Cpdfdrawcontrol.setfontsize f with
+  try Cpdfdrawcontrol.fontsize := f with
     e -> handle_error "drawFontSize" e; err_unit
 
 let drawText a =
