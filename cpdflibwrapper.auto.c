@@ -484,6 +484,7 @@ void cpdf_clearError(void) {
 /* __AUTO setSlow unit->unit */
 /* __AUTO embedStd14 int->unit */
 /* __AUTO embedStd14Dir string->unit */
+/* __AUTO setKern int->unit */
 /* __AUTO onExit unit->unit */
 
 /* CHAPTER 1. Basics */

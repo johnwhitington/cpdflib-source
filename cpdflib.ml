@@ -28,6 +28,9 @@ let embedStd14 b =
 let embedStd14Dir dir =
   embed_std14_dir := dir
 
+let setKern b =
+  Cpdfembed.do_kern := b
+
 let jsonUTF8 b =
   json_utf8 := b
 
@@ -35,6 +38,7 @@ let _ = Callback.register "setFast" setFast
 let _ = Callback.register "setSlow" setSlow
 let _ = Callback.register "embedStd14" embedStd14
 let _ = Callback.register "embedStd14Dir" embedStd14Dir
+let _ = Callback.register "setKern" setKern
 let _ = Callback.register "JSONUTF8" jsonUTF8
 
 let setProcessStructTrees b =
@@ -1409,9 +1413,7 @@ let _ = Callback.register "addRectangle" addRectangle
 
 let textWidth fontname text =
   try
-    match Pdftext.standard_font_of_name ("/" ^ fontname) with
-    | Some font -> Pdfstandard14.textwidth false Pdftext.WinAnsiEncoding font text
-    | None -> failwith "textWidth: not a standard font"
+    int_of_float (Float.round (Cpdfembed.text_width_of_cpdffont (fontpack_of_fontname fontname) text))
   with
     e -> handle_error "textWidth" e; err_int
 

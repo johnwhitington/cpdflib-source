@@ -34,6 +34,11 @@ void cpdf_embedStd14(int);
 /* Set the directory to load Standard 14 fonts for embedding. */
 void cpdf_embedStd14Dir(char*);
 
+/* Calling this function with a false argument prevents the kerning of text in
+ * the Standard 14 fonts, and in TrueType fonts containing kerning data, as
+ * cpdf's -no-kern. Default value: true. */
+void cpdf_setKern(int);
+
 /* Calling this function with a true argument makes operations which can do so
  * (stamping, combining pages, imposition, adding text, tables of contents,
  * text-to-PDF, image-to-PDF) preserve or create PDF/UA structure trees, as
@@ -849,8 +854,9 @@ void cpdf_addTextSimple(int,                  /* Document */
 void cpdf_removeText(int, const char[]);
 
 /*
- * Return the width of a given string in the given standard font in thousandths
- * of a point.
+ * Return the width of a given UTF8 string in the given font (a standard font,
+ * or one loaded with cpdf_loadFont) in thousandths of a point, for a font size
+ * of one point. This includes any kerning, unless turned off with cpdf_setKern.
  */
 int cpdf_textWidth(const char[], const char[]);
 

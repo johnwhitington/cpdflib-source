@@ -12,6 +12,7 @@ val setProcessStructTrees : bool -> unit
 val setSlow : unit -> unit
 val embedStd14 : bool -> unit
 val embedStd14Dir : string -> unit
+val setKern : bool -> unit
 val version : string
 val startEnumeratePDFs : unit -> int
 val enumeratePDFsKey : int -> int

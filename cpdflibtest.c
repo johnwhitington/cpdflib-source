@@ -36,6 +36,9 @@ int main(int argc, char** argv) {
   printf("---cpdf_embedStd14Dir()\n");
   cpdf_embedStd14Dir("fonts");
   prerr();
+  printf("---cpdf_setKern()\n");
+  cpdf_setKern(true);
+  prerr();
   printf("---cpdf_JSONUTF8()\n");
   cpdf_JSONUTF8(true);
   prerr();

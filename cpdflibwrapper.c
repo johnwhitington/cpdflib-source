@@ -366,6 +366,16 @@ void cpdf_embedStd14Dir(char *a0) {
   updateLastError();
   CAMLreturn0;
 }
+void cpdf_setKern(int a0) {
+  CAMLparam0();
+  CAMLlocal2(fn_v, result_v);
+  CAMLlocalN(args, 1);
+  fn_v = *caml_named_value("setKern");
+  args[0] = Val_int(a0);
+  result_v = caml_callbackN(fn_v, 1, args);
+  updateLastError();
+  CAMLreturn0;
+}
 void cpdf_onExit(void) {
   CAMLparam0();
   CAMLlocal2(fn_v, result_v);
