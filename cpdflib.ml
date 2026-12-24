@@ -3324,7 +3324,7 @@ let rasterize pdf range device resolution =
       (fun tempfiles ->
         update_pdf
           (Cpdfrasterize.rasterize
-             tempfiles !path_to_gs true !path_to_im false
+             tempfiles !path_to_gs true false
              true false device resolution false 75
              (lookup_pdf pdf) (lookup_range pdf range))
           (lookup_pdf pdf))
@@ -3550,28 +3550,28 @@ let textToPDFPaperMemory papersize fontname fontsize r g b margin rawbytes =
 let fromJPEGMemory rawbytes =
   try
     new_pdf
-      (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun _ -> Cpdfimage.obj_of_jpeg_data ~path_to_im:"") (Pdfio.input_of_bytes (Pdfio.bytes_of_raw rawbytes)))
+      (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun _ -> Cpdfimage.obj_of_jpeg_data) (Pdfio.input_of_bytes (Pdfio.bytes_of_raw rawbytes)))
   with
     e -> handle_error "fromJPEGMemory" e; err_int
 
 let fromPNGMemory rawbytes =
   try
     new_pdf
-      (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun pdf -> Cpdfimage.obj_of_png_data pdf) (Pdfio.input_of_bytes (Pdfio.bytes_of_raw rawbytes)))
+      (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun pdf -> Cpdfimage.obj_of_png_data ~importing:true pdf) (Pdfio.input_of_bytes (Pdfio.bytes_of_raw rawbytes)))
   with
     e -> handle_error "fromPNGMemory" e; err_int
 
 let fromJPEG filename =
   try
     let input = Pdfio.input_of_bytes (contents_of_file filename) in
-      new_pdf (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun _ -> Cpdfimage.obj_of_jpeg_data ~path_to_im:"") input)
+      new_pdf (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun _ -> Cpdfimage.obj_of_jpeg_data) input)
   with
     e -> handle_error "fromJPEG" e; err_int
 
 let fromPNG filename =
   try
     let input = Pdfio.input_of_bytes (contents_of_file filename) in
-      new_pdf (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun pdf -> Cpdfimage.obj_of_png_data pdf) input)
+      new_pdf (Cpdfimage.image_of_input ~process_struct_tree:!process_struct_trees (fun pdf -> Cpdfimage.obj_of_png_data ~importing:true pdf) input)
   with
     e -> handle_error "fromPNG" e; err_int
 
@@ -3825,19 +3825,19 @@ let drawUse a =
     e -> handle_error "drawUse" e; err_unit
 
 let drawJPEG a b =
-  try Cpdfdrawcontrol.addjpeg (Printf.sprintf "%s=%s" a b) ~path_to_im:"" with
+  try Cpdfdrawcontrol.addjpeg (Printf.sprintf "%s=%s" a b) with
     e -> handle_error "drawJPEG" e; err_unit
 
 let drawJPEGMemory a b =
-  try Cpdfdrawcontrol.addjpeg ~data:b a ~path_to_im:"" with
+  try Cpdfdrawcontrol.addjpeg ~data:b a with
     e -> handle_error "drawJPEGMemory" e; err_unit
 
 let drawPNG a b =
-  try Cpdfdrawcontrol.addpng (Pdf.empty ()) (Printf.sprintf "%s=%s" a b) with
+  try Cpdfdrawcontrol.addpng (Printf.sprintf "%s=%s" a b) with
     e -> handle_error "drawPNG" e; err_unit
 
 let drawPNGMemory a b =
-  try Cpdfdrawcontrol.addpng (Pdf.empty ()) ~data:b a with
+  try Cpdfdrawcontrol.addpng ~data:b a with
     e -> handle_error "drawPNGMemory" e; err_unit
 
 let drawImage a =
