@@ -3283,7 +3283,7 @@ let extractImages pdf range output_spec merge_masks inline =
     Cpdfimage.extract_images
       ~merge_masks ~inline ~raw:false
       ?path_to_p2p:(none_if_empty !path_to_p2p) ?path_to_im:(none_if_empty !path_to_im)
-      Cpdfmetadata.Stripped false false
+      false false
       (lookup_pdf pdf) (lookup_range pdf range) output_spec
   with
     e -> handle_error "extractImages" e; err_unit
@@ -3293,7 +3293,7 @@ let extractSingleImage pdf objnum output_spec merge_masks =
     Cpdfimage.extract_single_image
       ~merge_masks ~raw:false
       ?path_to_p2p:(none_if_empty !path_to_p2p) ?path_to_im:(none_if_empty !path_to_im)
-      Cpdfmetadata.Stripped (lookup_pdf pdf) objnum output_spec
+      (lookup_pdf pdf) objnum output_spec
   with
     e -> handle_error "extractSingleImage" e; err_unit
 
