@@ -578,30 +578,35 @@ int main(int argc, char** argv) {
 
   /* CHAPTER 9. Multipage facilities */
   printf("***** CHAPTER 9. Multipage facilities\n");
+  const char* all25abc = "all";
   int mp = cpdf_fromFile("cpdflibmanual.pdf", "");
   printf("---cpdf_twoUp()\n");
-  cpdf_twoUp(mp);
+  cpdf_twoUp(mp, all25abc);
   prerr();
   cpdf_toFile(mp, "testoutputs/09mp.pdf", false, false);
   printf("---cpdf_twoUpStack()\n");
   int mp2 = cpdf_fromFile("cpdflibmanual.pdf", "");
-  cpdf_twoUpStack(mp2);
+  cpdf_twoUpStack(mp2, all25abc);
   prerr();
   cpdf_toFile(mp2, "testoutputs/09mp2.pdf", false, false);
   printf("---cpdf_impose()\n");
   int mp25 = cpdf_fromFile("cpdflibmanual.pdf", "");
-  cpdf_impose(mp25, 5.0, 4.0, false, false, false, false, false, 40.0, 20.0,
-              2.0);
+  cpdf_impose(mp25, all25abc, 5.0, 4.0, false, false, false, false, false, 40.0,
+              20.0, 2.0);
   prerr();
   cpdf_toFile(mp25, "testoutputs/09mp25.pdf", false, false);
   int mp26 = cpdf_fromFile("cpdflibmanual.pdf", "");
-  cpdf_impose(mp26, 2000, 1000, true, false, false, false, false, 40.0, 20.0,
-              2.0);
+  cpdf_impose(mp26, all25abc, 2000, 1000, true, false, false, false, false,
+              40.0, 20.0, 2.0);
   prerr();
   cpdf_toFile(mp26, "testoutputs/09mp26.pdf", false, false);
+  int mp27 = cpdf_fromFile("cpdflibmanual.pdf", "");
+  cpdf_impose(mp27, "2-5", 2.0, 1.0, false, false, false, false, false, 0.0,
+              0.0, 0.0);
+  prerr();
+  cpdf_toFile(mp27, "testoutputs/09mp27.pdf", false, false);
   printf("---cpdf_chop()\n");
   int mp25a = cpdf_fromFile("cpdflibmanual.pdf", "");
-  const char* all25abc = "all";
   cpdf_chop(mp25a, all25abc, 2, 3, false, false, false);
   prerr();
   cpdf_toFile(mp25a, "testoutputs/09mp25a.pdf", false, false);

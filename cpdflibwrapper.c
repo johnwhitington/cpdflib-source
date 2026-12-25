@@ -1774,46 +1774,49 @@ char *cpdf_stampAsXObject(int a0, char *a1, int a2) {
 
 /* CHAPTER 9. Multipage facilities */
 
-void cpdf_impose(int pdf, double x, double y, int fit, int columns, int rtl,
-                 int btt, int center, double margin, double spacing,
-                 double linewidth) {
+void cpdf_impose(int pdf, const char range[], double x, double y, int fit,
+                 int columns, int rtl, int btt, int center, double margin,
+                 double spacing, double linewidth) {
   CAMLparam0();
-  CAMLlocalN(args, 11);
+  CAMLlocalN(args, 12);
   args[0] = Val_int(pdf);
-  args[1] = caml_copy_double(x);
-  args[2] = caml_copy_double(y);
-  args[3] = Val_bool(fit);
-  args[4] = Val_bool(columns);
-  args[5] = Val_bool(rtl);
-  args[6] = Val_bool(btt);
-  args[7] = Val_bool(center);
-  args[8] = caml_copy_double(margin);
-  args[9] = caml_copy_double(spacing);
-  args[10] = caml_copy_double(linewidth);
+  args[1] = caml_copy_string(range);
+  args[2] = caml_copy_double(x);
+  args[3] = caml_copy_double(y);
+  args[4] = Val_bool(fit);
+  args[5] = Val_bool(columns);
+  args[6] = Val_bool(rtl);
+  args[7] = Val_bool(btt);
+  args[8] = Val_bool(center);
+  args[9] = caml_copy_double(margin);
+  args[10] = caml_copy_double(spacing);
+  args[11] = caml_copy_double(linewidth);
   CAMLlocal2(fn, out_v);
   fn = *caml_named_value("impose");
-  out_v = caml_callbackN(fn, 11, args);
+  out_v = caml_callbackN(fn, 12, args);
   updateLastError();
   CAMLreturn0;
 }
 
-void cpdf_twoUp(int a0) {
+void cpdf_twoUp(int a0, char *a1) {
   CAMLparam0();
   CAMLlocal2(fn_v, result_v);
-  CAMLlocalN(args, 1);
+  CAMLlocalN(args, 2);
   fn_v = *caml_named_value("twoUp");
   args[0] = Val_int(a0);
-  result_v = caml_callbackN(fn_v, 1, args);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }
-void cpdf_twoUpStack(int a0) {
+void cpdf_twoUpStack(int a0, char *a1) {
   CAMLparam0();
   CAMLlocal2(fn_v, result_v);
-  CAMLlocalN(args, 1);
+  CAMLlocalN(args, 2);
   fn_v = *caml_named_value("twoUpStack");
   args[0] = Val_int(a0);
-  result_v = caml_callbackN(fn_v, 1, args);
+  args[1] = caml_copy_string(a1);
+  result_v = caml_callbackN(fn_v, 2, args);
   updateLastError();
   CAMLreturn0;
 }

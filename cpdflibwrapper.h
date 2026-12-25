@@ -899,14 +899,16 @@ void cpdf_padMultiple(int, int);
  */
 void cpdf_padMultipleBefore(int, int);
 
-/* cpdf_impose(pdf, x, y, fit, columns, rtl, btt, center, margin, spacing,
- * linewidth) imposes a PDF. There are two modes: imposing x * y, or imposing
+/* cpdf_impose(pdf, range, x, y, fit, columns, rtl, btt, center, margin,
+ * spacing, linewidth) imposes the pages in the range, which must be contiguous
+ * and in order. Other pages are left alone. Use "all" for the whole
+ * document. There are two modes: imposing x * y, or imposing
  * to fit a page of size x * y. This is controlled by fit. Columns imposes by
  * columns rather than rows. rtl is right-to-left, btt bottom-to-top. Center is
  * unused for now. Margin is the margin around the output, spacing the spacing
  * between imposed inputs. */
-void cpdf_impose(int, double, double, int, int, int, int, int, double, double,
-                 double);
+void cpdf_impose(int, const char[], double, double, int, int, int, int, int,
+                 double, double, double);
 
 /* cpdf_chop(pdf, range, x, y, columns, rtl, btt) chops each page in the range
  * into x * y pieces. If columns is set, the pieces go by columns instead of
@@ -925,12 +927,13 @@ void cpdf_chopH(int, const char[], int, double);
 void cpdf_chopV(int, const char[], int, double);
 
 /*
- * Impose a document two up. cpdf_twoUp does so by retaining the existing
- * page size, scaling pages down. cpdf_twoUpStack does so by doubling the
- * page size, to fit two pages on one.
+ * Impose the pages in the range two up. The range must be contiguous and in
+ * order, and other pages are left alone. cpdf_twoUp does so by retaining the
+ * existing page size, scaling pages down. cpdf_twoUpStack does so by doubling
+ * the page size, to fit two pages on one.
  */
-void cpdf_twoUp(int);
-void cpdf_twoUpStack(int);
+void cpdf_twoUp(int, const char[]);
+void cpdf_twoUpStack(int, const char[]);
 
 /* CHAPTER 10. Annotations */
 

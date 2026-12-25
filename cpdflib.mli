@@ -140,9 +140,9 @@ val addContent : string -> bool -> pdf -> range -> unit
 val stampAsXObject : pdf -> range -> pdf -> string
  
 (* CHAPTER 9. Multipage facilities *)
-val twoUp : pdf -> unit
-val twoUpStack : pdf -> unit
-val impose : pdf -> float -> float -> bool -> bool -> bool -> bool -> bool -> float -> float -> float -> unit
+val twoUp : pdf -> range -> unit
+val twoUpStack : pdf -> range -> unit
+val impose : pdf -> range -> float -> float -> bool -> bool -> bool -> bool -> bool -> float -> float -> float -> unit
 val chop : pdf -> range -> int -> int -> bool -> bool -> bool -> unit
 val chopH : pdf -> range -> bool -> float -> unit
 val chopV : pdf -> range -> bool -> float -> unit

@@ -1444,21 +1444,21 @@ let stampAsXObject pdf range stamp_pdf =
 let _ = Callback.register "stampAsXObject" stampAsXObject
 
 (* CHAPTER 9. Multipage facilities *)
-let impose pdf x y fit columns rtl btt center margin spacing linewidth =
+let impose pdf range x y fit columns rtl btt center margin spacing linewidth =
   try
-    update_pdf (Cpdfimpose.impose ~process_struct_tree:!process_struct_trees ~x ~y ~fit ~columns ~rtl ~btt ~center ~margin ~spacing ~linewidth ~fast:!fast (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdfimpose.impose ~process_struct_tree:!process_struct_trees ~x ~y ~fit ~columns ~rtl ~btt ~center ~margin ~spacing ~linewidth ~fast:!fast (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "impose" e; err_unit
 
-let twoUp pdf =
+let twoUp pdf range =
   try
-    update_pdf (Cpdfimpose.twoup ~process_struct_tree:!process_struct_trees !fast (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdfimpose.twoup ~process_struct_tree:!process_struct_trees !fast (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "twoUp" e; err_unit
 
-let twoUpStack pdf =
+let twoUpStack pdf range =
   try
-    update_pdf (Cpdfimpose.twoup_stack ~process_struct_tree:!process_struct_trees !fast (lookup_pdf pdf)) (lookup_pdf pdf)
+    update_pdf (Cpdfimpose.twoup_stack ~process_struct_tree:!process_struct_trees !fast (lookup_pdf pdf) (lookup_range pdf range)) (lookup_pdf pdf)
   with
     e -> handle_error "twoUpStack" e; err_unit
 
