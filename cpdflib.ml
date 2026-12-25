@@ -3251,7 +3251,7 @@ let endGetPageLabels () =
 let getPageLabelStringForPage pdf n =
   let labels = Pdfpagelabels.read (lookup_pdf pdf) in
   try
-    begin try Pdfpagelabels.pagelabeltext_of_pagenumber n labels with Not_found -> "" end
+    begin try Cpdfutil.utf8_page_label labels n with Not_found -> "" end
   with
     e -> handle_error "getPageLabelStringForPage\n" e; err_string
 
